@@ -3,7 +3,7 @@
 用法: py prep_fetch.py "城市名" "lat,lon" "2026-11-16" [--days 8] [--out prep_data.json]
   坐标=目的地中心（Nominatim 可查）；日期=出发日
 抓取清单（全部为确定性 API，无需判断力）：①日照日出（sunrise-sunset.org 逐日）
-②汇率（frankfurter.dev 欧洲央行，本币→CNY）③POI 坐标批量（Nominatim，从 stdin 传 POI 列表可选）
+②汇率（frankfurter.dev 欧洲央行，本币→CNY；取不到时换备用接口，同为欧洲央行数据）③POI 坐标批量（Nominatim，从 stdin 传 POI 列表可选）
 产出: JSON 落盘+控制台摘要。天气/门票/美食=判断性数据，仍走 LLM 实查通路（铁律 1 不适用本脚本）。
 """
 import json, sys, io, time, urllib.request, urllib.parse
@@ -25,14 +25,23 @@ def sun(lat, lon, dates):
         time.sleep(1.0)
     return out
 
+# 同一份 ECB 参考汇率的两个接口（返回结构相同），前一个取不到才用后一个
+FX_SOURCES = (
+    ("https://api.frankfurter.dev/v1/latest?base=%s&symbols=CNY", "ECB via frankfurter.dev"),
+    ("https://allratestoday.com/api/compat/frankfurter/latest?base=%s&symbols=CNY", "ECB via allratestoday.com"),
+)
+
 def fx(base):
-    try:
-        j = json.loads(_get("https://api.frankfurter.dev/v1/latest?base=%s&symbols=CNY" % base))
-        import datetime
-        return {"rate": j["rates"]["CNY"], "date": j["date"], "source": "ECB via frankfurter.dev",
-                "fetched_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
-    except Exception as e:
-        return {"error": repr(e)[:60]}
+    import datetime
+    errors = []
+    for url, source in FX_SOURCES:
+        try:
+            j = json.loads(_get(url % base))
+            return {"rate": j["rates"]["CNY"], "date": j["date"], "source": source,
+                    "fetched_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
+        except Exception as e:
+            errors.append(repr(e)[:60])
+    return {"error": " | ".join(errors)}
 
 def geocode(name):
     try:
