@@ -61,6 +61,14 @@
 | customize | {play_start} | — | 游玩开始锚点（V17，v1.2 R5 终版）：`play_start` 默认游玩开始线（`"09:30"`，09:30—10:00 开始游玩）。**起床不入册**：R4 的 `wake_earliest` 键作废（读到仅 WARN）；早餐/交通按需安排、可在此前，不校验 |
 | schema_version | string | ✅ | `"1.0"` |
 
+### 预抓汇率与来源
+
+`tools/prep_fetch.py` 默认只向 Frankfurter 查询 EUR、USD 兑 CNY 的参考价。仅在用户同意后，才可在命令末尾加 `--allow-allratestoday`。开启后，某个币种请求失败或报价无效时，才会向 AllRatesToday 发送该币种和目标币种。两个接口均使用欧洲央行参考数据。每个币种原有的 20 秒网络超时预算由两次请求分配，不额外重试。
+
+只采用币种匹配、数值为有限正数、报价日在抓取当日或此前 7 天内的报价。这是本工具为周末和休市日留余量的规则。返回 `error` 时另行核实，不填零。把成功结果的 `rate`、`source` 原样写入相应的 `meta.fx` 行，`checked_at` 取 `fetched_at` 的本地日期，`date` 是报价日。
+
+当主案费用实际使用 `ECB via allratestoday.com` 报价折算时，自动生成的预算栏会附上可点击的来源链接。自行排版或另行公开展示该服务的免密钥汇率时也须保留可见链接，详见[服务条款第 3.4 节](https://allratestoday.com/terms/#attribution)。[兼容接口说明](https://allratestoday.com/open-api/)列出的上限为每个 IP 每分钟 30 次，遇到限流请暂停查询。
+
 ## 2. 业务记录（六表）
 
 **通用字段**（六表全部适用）：

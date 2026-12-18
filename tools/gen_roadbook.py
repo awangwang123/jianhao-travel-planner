@@ -268,7 +268,8 @@ def r_cost(data):
     # 外币缺汇率仍 FAIL——校验/预算/页面三处统一
     fx = m.get("fx") or []
     target = fx[0].get("quote") if fx else "CNY"
-    rates = {(f.get("base"), f.get("quote")): f.get("rate") for f in fx}
+    quotes = {(f.get("base"), f.get("quote")): f for f in fx}
+    used_allratestoday = False
     total_lo = total_hi = 0.0
     paid_lo = paid_hi = 0.0
     pend = est = 0
@@ -287,11 +288,14 @@ def r_cost(data):
         if vs == "estimated":
             est += 1
         cur = e["currency"]
-        rate = 1.0 if cur == target else rates.get((cur, target))
+        quote = quotes.get((cur, target), {}) if cur != target else {}
+        rate = 1.0 if cur == target else quote.get("rate")
         lo = e.get("amount", e.get("amount_min"))
         hi = e.get("amount", e.get("amount_max"))
         if lo is None or rate is None:
             continue
+        if quote.get("source") == "ECB via allratestoday.com":
+            used_allratestoday = True
         mult = e.get("qty", 1) * expense_mult(e, pax_all)  # 口径按 unit 分派（每间夜禁乘人头）
         if e.get("price_mode") == "净价+税":
             mult *= 1 + (e.get("tax_rate") or 0)
@@ -329,6 +333,9 @@ def r_cost(data):
     n_pax = m["pax"]["adults"] + m["pax"].get("children", 0)
     per = "（人均同额）" if n_pax == 1 else "（%d 人分摊）" % n_pax
     fx_note = "" if fx else "；全程 CNY 按 1:1 计（无外币支出，fx 表省略）"
+    # 仅在主案实际折算用了备用报价时署名。链接固定，不插入接口返回的 HTML。
+    if used_allratestoday:
+        fx_note += '，参考汇率来源 <a href="https://allratestoday.com/">AllRatesToday</a>'
     return "\n".join([
         '<div class="eyebrow">心里有数</div>',
         '<h2>预算（主案口径）</h2>',
