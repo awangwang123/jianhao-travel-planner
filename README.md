@@ -2,200 +2,89 @@
 
 # 见好 · 旅行路书
 
-**让 AI 按统一流程查资料、排行程，制作可在手机和电脑查看的旅行路书。**
+**让 AI 把每天去哪、怎么走、要预约什么、花多少钱，整理成一份手机能离线查看的路书。**
 
-<sub>English: <a href="README.en.md">README.en.md</a> — what this is, what you get, and how to install it in any AI agent.</sub>
-
-<p>
-  <a href="https://github.com/awangwang123/jianhao-travel-planner/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/awangwang123/jianhao-travel-planner?style=flat-square"></a>
-  <a href="https://github.com/awangwang123/jianhao-travel-planner/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/awangwang123/jianhao-travel-planner?style=flat-square"></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/awangwang123/jianhao-travel-planner?style=flat-square"></a>
-  <a href="https://www.python.org/downloads/"><img alt="Python 3.8+" src="https://img.shields.io/badge/python-3.8%2B-blue?style=flat-square"></a>
-  <a href="https://github.com/awangwang123/jianhao-travel-planner/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/awangwang123/jianhao-travel-planner/ci.yml?branch=main&style=flat-square&label=CI"></a>
-</p>
-
-<sub><a href="#这是什么">📖 开始使用</a> · <a href="preview/hero.jpg">🖼 看成品示例</a> · <a href="https://github.com/awangwang123/jianhao-travel-planner/releases">⬇️ 下载稳定版</a> · <a href="https://github.com/awangwang123/jianhao-travel-planner/issues">❓ 遇到问题</a> · <a href="TUTORIAL.md">零基础教程</a></sub>
-
-<img src="preview/hero.jpg" width="680" alt="路书成品（桌面 + 导览图 + 手机）">
-
-<sub>开源技能包，需配合 AI 助手使用 · 统一模板 · 事实核查流程 · 机械检查工具 · MIT</sub>
+[看成品](#先看成品) · [下载稳定版](https://github.com/awangwang123/jianhao-travel-planner/releases/latest) · [第一次使用](TUTORIAL.md) · [给 AI 的需求示例](#让-ai-做自己的路书) · [English](README.en.md)
 
 </div>
 
----
+## 先看成品
 
-## 这是什么
+<p align="center">
+  <a href="preview/demo-desktop.png"><img src="preview/demo-desktop.png" width="73%" alt="云溪镇三日示范，电脑左侧按天查看行程"></a>
+  <a href="preview/demo-mobile.png"><img src="preview/demo-mobile.png" width="22%" alt="手机首页有按天直达按钮，右上角目录可查预算"></a>
+</p>
 
-一套「出行路书」工作流：你说"想出去玩"，它按固定流程采集需求 → 联网实查 → 产出**路书**（md 事实源 + 单文件 HTML 双版本：本地完整版断网可开 + 瘦身在线版一键部署）+ **美食情报卡**（按城市持续追加的数据资产）。
+[放大手机画面](preview/demo-mobile.png) · [放大电脑画面](preview/demo-desktop.png) · [离线生成这份示范](#从下载包生成第一本路书)
 
-> [!TIP]
-> **SKILL.md 的版本史是精华**——每条规矩背后都是一次真实翻车（图注落位对 ≠ 图内容对、数指标不算对比、价钱是挂牌价不是实付价……），建议通读，比规矩本身更值钱。
+试试点「第 2 天」，再打开右上角「目录」找「预算」。云溪镇是虚构的三日行程，价格和插画仅供演示。已有路书需要重新生成，才能使用新版手机导航。
 
-## 你能得到什么
+## 让 AI 做自己的路书
 
-- 📄 **单文件路书**：本地完整版断网可开，手机、电脑、打印纸都好看
-- 🌐 **一键部署在线版**（需自有服务器，可选）：瘦身网页版一键部署，点开链接即看
-- 🔍 **信息可信**：关键信息联网实查带来源，出发前按当日预报终判
-- 🖼 **每天有实拍图**：真实景点照片 + 手绘行程导览图，不堆网图
-- 🍜 **吃饭有章法**：推荐店各归各位，照抄照选两相宜
-- 🚫 **隐私干净**：对外内容零敏感残留
-- 🍱 **美食情报卡**：按城市持续追加的数据资产，越用越厚
-- ✅ **交付可验收**：内置 `tools/checklist.py` 机械检查清单（随版本演进，以工具输出为准），AI 交稿前必跑——你也能一键验收 AI 有没有偷懒。注意：机械检查通过 ≠ 关键事实（交通/票务/价格）已核验，出行前请按路书内的核实状态标注复核
+把技能文件夹交给能联网、读写文件并运行 Python 的 AI 助手。装好后，可以把下面这段话里的日期、人数和预算换成自己的。
 
-## 一份路书里有什么
+> 我和朋友两人从武汉出发，去南昌玩三天两晚。每人预算 1,500 元，含往返高铁和住宿。日期是【填出发和返回日期】。想逛老街、吃赣菜、看江景，上午九点半以后开始逛。需要导览图，不用风景照片。请标出哪些需要预约、哪段最赶、下雨怎么换，查不到的票价写明是估算。最后给我一份手机能打开的 HTML 文件。
 
-| 板块 | 内容 |
-|------|------|
-| 总览 | 一句话行程 + 天气 + 出发前倒计时（勾选式）+ 装备清单 + 总览导览图 |
-| 路程 | 交通方式怎么选 + 路程总表（里程/时长）+ 支付提示 |
-| 每日行程 | 半小时级时段卡 + 实拍图 + 当日导览图 + 交通/机位/雨天方案 |
-| 门票预约 | 多档价格 + 预约与放票口径 |
-| 温馨提示 | 真实场景 + 应对，不写正确的废话 |
-| 住宿 | 选点逻辑 + 退房时间 + 订房三问 |
-| 预算 | 三档概览 + 逐项明细 + 隐藏成本 |
-| 应急 | 全局兜底 + 紧急电话与领事保护 |
-| 美食清单 | 按天按顿给店 + 必点 + 人均 |
-| 特产 | 带什么 + 在哪买 |
+如果还没想好目的地，也可以先说出发城市、日期和同行人，请助手比较两三个选择，再决定做哪一份路书。
 
-## 换个目的地，形态自动适配
+| 出行时想知道什么 | 翻到哪里 |
+| --- | --- |
+| 今天先去哪，怎么坐车，来不来得及 | 每日行程、交通衔接和备选安排 |
+| 哪些票要提前订，住哪里少折返 | 门票预约和住宿建议 |
+| 到了点什么，有哪些顺路的店 | 按天整理的美食清单和人均参考 |
+| 预算含不含大交通，哪些费用另付 | 总预算、逐项明细和待核费用 |
 
-![海岛目的地的路程板块](preview/form.jpg)
+**导览图和每日风景照片分开选。** 出门查时间可以两项都关，景点分散时可以只开地图，想分享照片也可以只开照片或两项都开。关闭图片仍保留文字行程、预算与导航。选项在制作前确定，已有路书要切换时，请另存数据副本、清理对应素材字段后重新生成。
 
-<sub>海岛型目的地的路程板块——租车 / 公交 / 打车分层给方案，行程要素按目的地自动换挡</sub>
+## 从下载包生成第一本路书
 
-## 出境路书，同一套标准（v1.14 出境能力包）
+用虚构的云溪镇行程试一下本机能不能生成路书。下载好材料后，这一步无需联网、AI 账号或地图服务。要做真实出行计划，仍需按日期查证。
 
-![出境能力样张](preview/egypt_outbound.jpg)
-
-<sub>埃及 7 天文化线·出境四件样张：热门未排目的地的取舍说明 / 出入境与支付分层 / 双币种预算（含税实付口径）/ 应急领保——行程与个人信息已脱敏，完整条款见 SKILL.md「出境册附加条款」</sub>
-
-## 触发词
-
-安装后，跟 AI 说这些话会自动触发本 Skill：
-
-> 去哪玩 / 旅行攻略 / 周末去哪 / 做攻略 / 行程规划 / 自驾方案 / 当日行程 / 今天去哪 / 特产推荐
-
-## 安装（2 分钟）
-
-> 🐣 **完全没接触过 Claude Code？** 直接看 **[零基础跑通指南 TUTORIAL.md](TUTORIAL.md)**——从装 AI 助手到拿到第一份路书，每一步带自检。
-
-解压后你会得到一个 `jianhao-travel-planner` 文件夹（别改名），把它整个放进 skills 目录：
-
-- **全局**（推荐）：`~/.claude/skills/`（Windows 即 `C:\Users\<用户名>\.claude\skills\`）
-- **单项目**：`<项目>\.claude\skills\`
-- **可选：启用 pre-push 白名单闸门**（防止白名单外文件被误推上仓）：在仓目录执行 `git config core.hooksPath tools/githooks`——之后任何 push 前自动核对文件清单，白名单外会被硬拦截。
-
-装好后的路径应该是 `…/skills/jianhao-travel-planner/SKILL.md`。放对之后，跟 AI 说"周末想去 XX 玩"就会被自动触发。
-
-### 不用 Claude Code？任意 AI 助手都能用
-
-这个技能包本质是**一个文件夹 + 一份工作流文档**，不绑定任何特定 AI。其他 AI 助手（任何能读文件、能联网的 Agent 环境）通用安装法：
-
-1. 把 `jianhao-travel-planner` 文件夹原样放进 AI 的工作区（或直接把文件夹拖给它）
-2. 对 AI 说：
-
-> 「这是一个旅行规划技能包。**先完整阅读 SKILL.md 全文再动手**，**禁止把它改写成摘要或精简入口文件**——工作流全文就是执行正文。然后按阶段 0 先向我提问（出发地/日期/人数与关系），确认需求后再开始。」
-
-3. `assets/`（基准骨架）和 `tools/`（检查脚本）保持原目录结构，AI 制作路书时会用到
-
-> ⚠️ **为什么不许摘要改写**：实测有 AI 环境把 93KB 工作流正文塞进附录、自写了个摘要入口——阶段 0 提问条款、交付自查清单全被埋掉，做出的路书出发地默认错误、零提问直接开工。全文在，条款才在。
-
-> 💡 **如果 AI 没问你就开始做路书**，把这句发给它：「按 SKILL.md 阶段 0 先向我提问（出发地/日期/人数与关系），确认后动工——你的开工前置闸漏执行了。」
-
-> 📝 **需求一次说全**体验最好：出发地 + 日期窗口 + 几个人什么关系 + 有无特殊成员。说"我要去山东玩 5 天"它也会追问，但一次说全省一轮。
-
-目录结构（缺一不可）：
-
-```
-jianhao-travel-planner/
-├── SKILL.md          ← 工作流正本
-├── assets/           ← 路书+情报卡两份 HTML 基准骨架
-└── tools/            ← consistency.py（骨架校验）+ desource.py（脱敏）
-```
-
-> ⚠️ **已有同名包？** 如果 skills 目录里已存在 `jianhao-travel-planner` 文件夹，本包拷入会覆盖它（作者的自用版叫 `travel-planner`，不同名、不受影响）。
-
-## 配图（图源与 API key 可选，成品每日配图是硬要求）
-
-路书要求"每天都有图"——**不配图过不了交付自查清单第⑱项**；但**配图渠道完全可选**，任选其一即可满足：
-
-1. **Wikimedia Commons**（默认图源，免费免 key）：按「地标名」精准检索实拍照片，挑近期真实照片用；若在你的网络环境不可达，skill 自动改用下一级图源，不影响出图
-2. **Pexels**（免费可商用，需注册 API key）：key 存本机 `.env`（`PEXELS_API_KEY=你的key`）或环境变量，适合氛围空镜——**key 只是图源之一的选择项，没有它走默认图源即可**
-3. **AI 生图**：用自己的生图工具产「（示意）」图——页脚注明「AI 生成示意」即可
-
-非实拍图标注「（示意）」、页脚写明来源即可。
-
-## 稳定版下载
-
-不想折腾安装？[Releases 页](https://github.com/awangwang123/jianhao-travel-planner/releases)提供打包好的稳定版 zip（含技能规范与全部工具）；主分支为最新开发态，两者可能不同步——**使用以 Releases 为准**。
-
-## 工具模式（不装 skill，直接用生成工具链）
-
-v1.17 起随包提供完整生成工具链——不想让 AI 走整套技能流程的话，也可以按 `schema.md` 填写 `trip_data.json`（可交给任意 AI 按 schema 代填）。**推荐用随包统一入口一条链跑完**（数据校验 → 生成 → 导览图注入 → 最终成品检查，自动按序执行并计时）；带 `--visual` 连视觉验收（桌面/手机双视口 + 图渲染逐张确认）一起跑：
-
-```bash
-py tools/pipeline.py full fixtures/demo/demo_full.json 我的示范册.html --visual
-```
-
-也可分步执行（**顺序重要——导览图注入后必须再做最终成品检查**）：
-
-```bash
-py tools/validate_trip_data.py 你的trip_data.json      # ① 数据闸（V01-V22：引用/枚举/日期对齐/费用三态/时刻单源等）
-py tools/gen_roadbook.py 你的trip_data.json 路书.html   # ② 生成（骨架指纹校验，天数自适应）
-py tools/apply_routes.py 你的trip_data.json 路书.html   # ③ 导览图注入（有 routes 时执行；无 routes 自动跳过）
-py tools/checklist.py 路书.html --visual               # ④ 最终成品检查（注入后的最终页面，FAIL 清零才交付）
-```
-
-### 样本分工（三类，别混用）
-
-| 样本 | 用途 | 成品检查预期 |
-|---|---|---|
-| `fixtures/demo/demo_full.json` | **完整示范：第一次跑通用它**——虚构 3 天册，含导览图、7 张虚构示意配图与全部板块 | 四步（含 `--visual`）跑完 **FAIL 0**，7/7 配图真渲染 |
-| `fixtures/synth/book3/8/10.json` | 最小合成样本：**只用于测试链路**（内容空壳/配图不足属预期） | 内容类 FAIL 属预期，非上手示范 |
-| `fixtures/good_full.json` | 校验演示：演示数据规则（不可渲染生成） | 仅数据闸 |
-| `fixtures/synth_abroad_sample.json` | 出境格式样本（跨日红眼/时区/双币种） | 配合 test_abroad 使用 |
-- 回归测试（合成数据，不含真实目的地信息）：`py tools/test_synth_regression.py`；出境格式：`py tools/test_abroad.py`
-- 出境样本：`fixtures/synth_abroad_sample.json`（跨日红眼/时区/双币种）
-- 依赖：仅 Python 3.8+ 标准库；`checklist.py --visual` 的视觉检查可选装 Playwright（缺失自动 SKIP 声明）
-
-## 第一次使用前
-
-打开 `SKILL.md` 末尾的「用户档案（填空模板）」，复制填写你自己的偏好（出发地/口味/作息/同行者常态），填完这套 skill 就"认识"你了。信源名单不用预置——它会用大众点评+高德+小红书交叉验证，你在旅途中刷到靠谱探店内容可以补进自己的名单。
-
-## 不需要的东西
-
-- 任何平台登录态（抖音/小红书/B站都不需要）
-- 付费 API
-- 博主白名单（原个人设定已移除）
-
-## 看完整成品
+1. 在[同一版本的发布页](https://github.com/awangwang123/jianhao-travel-planner/releases)下载技能压缩包、安装脚本 `setup_pack.py` 和校验文件 `SHA256SUMS.txt`，放进新建的空文件夹。请选择发布附件，避开 GitHub 自动生成的源码包。
+2. 准备 Python 3，在这个文件夹运行下列步骤。把命令中的压缩包名称换成实际文件名，把引号里的校验值替换为校验文件中该压缩包对应的 64 位值。
+3. 用浏览器打开生成的 `my-demo.html`。能看到三天行程、六张示意插画和两人合计 2,050 元的示例预算，说明示范生成成功。示范关闭地图，未启用的检查会显示跳过。
 
 <details>
-<summary><b>展开看武汉 5 天 4 晚完整路书（长图，约 2MB）</b></summary>
+<summary>展开安装和生成步骤（Windows）</summary>
 
-![完整路书长图](preview/roadbook.jpg)
+```powershell
+py -3 setup_pack.py "jianhao-travel-planner_v1.21.zip" --sha256 "替换为压缩包校验值" --work "jianhao-travel-planner"
+Set-Location -LiteralPath "jianhao-travel-planner"
+py -3 tools/pipeline.py full fixtures/demo/demo_full.json my-demo.html
+```
+
+逐条执行。校验失败或目标目录已存在时请停下，核对附件或换个空目录，不要继续在旧目录运行。
 
 </details>
 
-## 上线反响
+<details>
+<summary>展开安装和生成步骤（macOS / Linux）</summary>
 
-![抖音数据](preview/douyin.jpg)
+```bash
+python3 setup_pack.py "jianhao-travel-planner_v1.21.zip" --sha256 "替换为压缩包校验值" --work "jianhao-travel-planner"
+cd "jianhao-travel-planner"
+python3 tools/pipeline.py full fixtures/demo/demo_full.json my-demo.html
+```
 
-<sub>开源次日的抖音介绍视频：12.6 万播放 · 2889 收藏（数据截至 2026-09-30）</sub>
+逐条执行，出错时先停下。如果已经有完整的仓库目录，进入该目录后只需最后一条。以上写法供参考，首装实测环境为 Windows。
 
+</details>
+
+想看不同类型的行程，可以对照[武汉五天长图](preview/roadbook.jpg)、[海岛交通](preview/form.jpg)和[出境样张](preview/egypt_outbound.jpg)。这些历史样张仅供看版式，请勿沿用其中的时刻和价格。
+
+## 需要什么环境
+
+- **阅读成品**　用手机或电脑浏览器打开保存好的 HTML 文件。外部导航、购票和实时查询仍需要网络。
+- **制作路书**　可把完整文件夹交给具备相应工具权限的 AI 助手，也可以自己准备数据并在电脑上运行 Python。只能聊天的助手可以协助规划，文件生成和检查要在能运行工具的环境中完成。
+- **地图、图片和页面检查**　下载真实底图和在线照片需要可用图源，相关图像处理用到 Pillow。自动浏览器检查需要 Playwright 和浏览器。可按需配置。
+
+自动检查能发现部分费用、数据和版式问题。出发前，请以自己的订单、场馆公告和当日预报核对车次、票务、天气。对外分享前，请检查姓名、联系方式、订单号和详细地址。
 
 ## 版本
 
-当前 **v1.20**（2026-11-16）。最近两版要点：
+- **v1.21**　新增手机按天直达、离线试做与安装目录保护。按人计价会检查重复计数。换景点后可检查旧票和旧名称，慢行路段可记录台阶和休息点。
+- **v1.20**　导览图和每日照片可独立选择，加入图片阅读优化和汇率抓取时间记录。
 
-- **v1.20**：**图像独立可选**——导览地图与每日风景照片两项开关（image_options），无图/仅地图/仅照片/全开四组合全支持；关闭项不查询不生成，无图 HTML 仍是完整交付物（内容/表格/预算/手机导航全保留）；检查器按配置分流（关闭项记「不适用」，声明与成品矛盾=FAIL）。注意：这是**制作前选择**——开工前定开关；不支持对已完成的图文路书改一个开关就地转无图（要转无图请另存副本后清理对应数据再重新生成，原始素材勿删）。另增互动路书阅读三条、导览图远位标签自动归属（引线/编号）、汇率时点记录
-- **v1.19**：新增「中转衔接与廉价航空」条款与知识蒸馏核查规则（转述 ≠ 核查）；最小流程改造——QUICKSTART 一页纸入口、标准模板、pipeline new/outline、fetch_images
+请以[发布页](https://github.com/awangwang123/jianhao-travel-planner/releases)为准。仓库主分支可能包含尚未随安装包发布的改动。
 
-v1.0 起的逐版记录在 [CHANGELOG.md](CHANGELOG.md)。稳定包以 [Releases](https://github.com/awangwang123/jianhao-travel-planner/releases) 为准，主分支是开发态。
-
-## 反馈与共创
-
-- 🐛 **报错/用不了**：[Issues](https://github.com/awangwang123/jianhao-travel-planner/issues) 发帖（有模板）
-- 📍 **许愿城市**：[旅行许愿池](https://github.com/awangwang123/jianhao-travel-planner/discussions/1)——点赞最高的城市，下一份官方示例就是它（附完整生成过程记录）
-- 💬 其他想法：[Discussions](https://github.com/awangwang123/jianhao-travel-planner/discussions) 随便聊
-- 🛠 **参与改进**：看 [CONTRIBUTING.md](CONTRIBUTING.md)（怎么报错、许愿、提 PR）
+[工具说明](QUICKSTART.md) · [数据填写](schema.md) · [版本记录](CHANGELOG.md) · [报告问题](https://github.com/awangwang123/jianhao-travel-planner/issues) · [讨论与建议](https://github.com/awangwang123/jianhao-travel-planner/discussions) · [参与贡献](CONTRIBUTING.md) · [MIT 许可](LICENSE)

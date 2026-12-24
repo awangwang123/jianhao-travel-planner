@@ -1,7 +1,15 @@
 # -*- coding: utf-8 -*-
 """高德瓦片底图拼接+坐标映射工具（GCJ-02 与收藏点坐标系直接对齐）"""
 import sys, math, io, time, urllib.request, os, json
-sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+from imgcheck import basemap_pixels_issue, visible_rgb
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+
+
+class BasemapError(RuntimeError):
+    """Map output is incomplete or unusable; never write a substitute raster."""
 
 # 瓦片磁盘缓存（v3.74）：默认 ~/.amap_tile_cache 跨册复用，环境变量 BASEMAP_TILE_CACHE 可改
 TILE_CACHE = os.environ.get("BASEMAP_TILE_CACHE") or os.path.join(os.path.expanduser("~"), ".amap_tile_cache")
@@ -21,7 +29,7 @@ def fetch_tile(tx, ty, z):
             return data, False
         except Exception as e:
             if attempt == 2:
-                print(f"  ⚠️ 瓦片 {tx},{ty} 三次失败: {e}")
+                print(f"  [WARN] 瓦片 {tx},{ty} 三次失败: {e}")
             time.sleep(1.5)
     return None, False
 
@@ -41,38 +49,39 @@ def stitch(bbox, z, out_path, pad_px=60):
     x0, y0, x1, y1 = x0 - pad_px, y0 - pad_px, x1 + pad_px, y1 + pad_px
     tx0, ty0, tx1, ty1 = int(x0 // 256), int(y0 // 256), int(x1 // 256), int(y1 // 256)
     W, H = (tx1 - tx0 + 1) * 256, (ty1 - ty0 + 1) * 256
-    canvas = [[None] * (tx1 - tx0 + 1) for _ in range(ty1 - ty0 + 1)]
     total = (tx1 - tx0 + 1) * (ty1 - ty0 + 1)
     print(f"  拼接 {tx1-tx0+1}x{ty1-ty0+1} 瓦片（z={z}，输出 {W}x{H}）...")
-    done = 0
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise BasemapError("需要 Pillow 才能生成及验收底图（python -m pip install Pillow）") from exc
+    img = Image.new("RGB", (W, H), "#F2EFE9")
     hits = 0
     for tx in range(tx0, tx1 + 1):
         for ty in range(ty0, ty1 + 1):
             data, hit = fetch_tile(tx, ty, z)
-            canvas[ty - ty0][tx - tx0] = data
-            if data:
-                done += 1
+            if not data:
+                raise BasemapError(f"缺底图瓦片 z={z}, x={tx}, y={ty}；不以背景色补洞")
+            try:
+                with Image.open(io.BytesIO(data)) as tile:
+                    if tile.size != (256, 256):
+                        raise BasemapError(f"瓦片尺寸异常 z={z}, x={tx}, y={ty}: {tile.size}")
+                    rgb = visible_rgb(tile)
+            except (ValueError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
+                raise BasemapError(f"瓦片损坏 z={z}, x={tx}, y={ty}；核对来源与缓存") from exc
+            img.paste(rgb, ((tx - tx0) * 256, (ty - ty0) * 256))
             if hit:
                 hits += 1
-                continue  # 缓存命中：不睡眠不重试
-            time.sleep(0.4)
+            else:
+                time.sleep(0.4)
     print(f"  缓存命中 {hits}/{total}（{TILE_CACHE}）")
-    # PNG 拼接（纯 py，无 PIL 依赖的最低方案：直接存单瓦片不可行——用 zopfli 不现实）
-    # 检查 PIL
-    try:
-        from PIL import Image
-    except ImportError:
-        print("  ❌ 无 PIL，需 pip install pillow")
-        return None
-    img = Image.new("RGB", (W, H), "#F2EFE9")
-    for i, row in enumerate(canvas):
-        for j, tile in enumerate(row):
-            if tile:
-                img.paste(Image.open(io.BytesIO(tile)).convert("RGB"), (j * 256, i * 256))
-    crop = img.crop((int(x0 - tx0 * 256), int(y0 - ty0 * 256),
-                     int(x0 - tx0 * 256) + int(x1 - x0), int(y0 - ty0 * 256) + int(y1 - y0)))
+    left, top = int(x0 - tx0 * 256), int(y0 - ty0 * 256)
+    crop = img.crop((left, top, left + int(x1 - x0), top + int(y1 - y0)))
+    issue = basemap_pixels_issue(crop)
+    if issue:
+        raise BasemapError(issue)
     crop.save(out_path)
-    print(f"  ✅ {out_path}（{crop.size[0]}x{crop.size[1]}）")
+    print(f"  [OK] {out_path}（{crop.size[0]}x{crop.size[1]}）")
     # 返回映射函数：bbox 原点（裁剪后左上角对应的经纬度）——裁剪起点全局像素=x0/y0 本身
     origin_lon = x0 / (2 ** z * 256) * 360.0 - 180.0
     o_lat_rad = math.atan(math.sinh(math.pi * (1 - 2 * y0 / (2 ** z * 256))))

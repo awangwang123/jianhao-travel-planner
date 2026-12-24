@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """pipeline.py —— v1.2 统一制作入口（任务书④：整合制作入口+自动计时，替代每册临时写脚本）
 用法:
-  py tools/pipeline.py full <trip_data.json> <输出.html> [标题]
+  py tools/pipeline.py full <trip_data.json> <输出.html> [--visual] [--require-change] [--require-slow-walk]
       全链: validate → route_map(有 map_spec 且 map:true 时出图回写数据) → gen → apply_routes(有 routes 时)
             → consistency 版式闸（不过就停，并删掉输出）→ checklist
       自动计时（timer start/end 落 timer_records.jsonl），各环节失败即停并报环节名
@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import time
+import tempfile
 
 if hasattr(sys.stdout, "buffer"):
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
@@ -25,10 +26,22 @@ PY = sys.executable
 
 def run(step, cmd, must_fail_keywords=(), delete_on_fail=None):
     t0 = time.time()
-    r = subprocess.run(cmd, capture_output=True)
+    # 子进程的管道编码与下方解码一致，不受 Windows 默认代码页影响。
+    r = subprocess.run(cmd, capture_output=True, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     dur = time.time() - t0
     out = (r.stdout or b"").decode("utf-8", errors="replace") + (r.stderr or b"").decode("utf-8", errors="replace")
-    tail = "\n".join(out.strip().splitlines()[-12:]) if out.strip() else "(无输出)"
+    lines = out.strip().splitlines()
+    tail_lines = lines[-12:]
+    # 长预算摘要可能把前面的错误挤掉。保留前八条诊断及其紧随的修正提示。
+    earlier = lines[:-12]
+    diagnostics = []
+    for i, line in enumerate(earlier):
+        if (r.returncode and "[FAIL]" in line) or "[WARN] V29 " in line:
+            block = line
+            if i + 1 < len(earlier) and "修哪:" in earlier[i + 1]:
+                block += "\n" + earlier[i + 1]
+            diagnostics.append(block)
+    tail = "\n".join(diagnostics[:8] + tail_lines) or "(无输出)"
     print("── [%s] %s （%.0fs）" % ("OK" if r.returncode == 0 else "FAIL", step, dur))
     print(tail)
     if r.returncode != 0:
@@ -119,7 +132,7 @@ def main():
     mode = sys.argv[1]
     gate_check()  # v128：入口自检——解包损坏开跑即拦
     if mode == "validate":
-        run("数据闸 V01-V26", [PY, os.path.join(HERE, "validate_trip_data.py"), sys.argv[2]])
+        run("数据校验", [PY, os.path.join(HERE, "validate_trip_data.py"), sys.argv[2]])
         return
     if mode == "check":
         args = [PY, os.path.join(HERE, "checklist.py"), sys.argv[2]] + (["--visual"] if "--visual" in sys.argv else [])
@@ -129,6 +142,8 @@ def main():
         print(__doc__)
         sys.exit(2)
     data, out_html = sys.argv[2], sys.argv[3]
+    revision_args = ["--require-change"] if "--require-change" in sys.argv[4:] else []
+    slow_args = ["--require-slow-walk"] if "--require-slow-walk" in sys.argv[4:] else []
     tag = os.path.basename(out_html).rsplit(".", 1)[0]
     rec_tag = "full:" + tag
     import timer as timer_mod
@@ -136,8 +151,11 @@ def main():
     print("▶ 全链开工: %s → %s" % (os.path.basename(data), out_html))
     outcome = "OK"
     steps = []
+    budget_tmp = tempfile.TemporaryDirectory(prefix="roadbook-budget-")
+    budget_file = os.path.join(budget_tmp.name, "ledger.json")
     try:
-        _, d1 = run("① 数据闸", [PY, os.path.join(HERE, "validate_trip_data.py"), data])
+        _, d1 = run("① 数据闸", [PY, os.path.join(HERE, "validate_trip_data.py"), data,
+                                  "--strict-budget", "--budget-out", budget_file] + revision_args + slow_args)
         steps.append(("数据闸", d1))
         # v1.20 图像选项（schema §5d）：map:false 跳过地图生成步（配置声明，非偷跑——
         # 数据闸 V27 已拦「声明关图却带 map_spec」矛盾），渲染出的成品无导览图，
@@ -161,6 +179,15 @@ def main():
         if not _io2.get("photo", True):
             _cargs.append("--photo-off")
         run("④ 版式闸 consistency", _cargs, delete_on_fail=out_html)
+        _, d_budget = run("⑤ 预算对账", [PY, os.path.join(HERE, "budget_integrity.py"),
+                                         budget_file, out_html, data], delete_on_fail=out_html)
+        steps.append(("预算对账", d_budget))
+        change_out, d_change = run("⑤ 换点复核", [PY, os.path.join(HERE, "itinerary_change.py"),
+                                                   data, out_html] + revision_args, delete_on_fail=out_html)
+        steps.append(("换点复核", "跳过（未声明换点）" if "[SKIP]" in change_out else d_change))
+        slow_out, d_slow = run("⑤ 慢行核实", [PY, os.path.join(HERE, "slow_walk.py"),
+                                                 data, out_html] + slow_args, delete_on_fail=out_html)
+        steps.append(("慢行核实", "跳过（未声明慢行）" if "[SKIP]" in slow_out else d_slow))
         vis = ["--visual"] if "--visual" in sys.argv else []
         ck_out, d6 = run("⑥ 成品闸", [PY, os.path.join(HERE, "checklist.py"), out_html] + vis)
         steps.append(("成品闸", d6))
@@ -168,10 +195,12 @@ def main():
         outcome = "FAILED"
         timer_mod.end_timer(rec_tag, outcome=outcome)
         raise
+    finally:
+        budget_tmp.cleanup()
     human = timer_mod.end_timer(rec_tag, outcome=outcome)
     write_summary(out_html, data, steps, ck_out)
-    path_report = ("地图由入口生成(route_map)＋旧路线注入" if applied
-                   else "地图由入口生成(route_map)；routes 缺失走旧数据兼容(无旧路线注入)")
+    path_report = "地图步骤已执行" if _io.get("map", True) else "地图按配置关闭"
+    path_report += "，已注入旧路线" if applied else "，未注入旧路线"
     print("⏱ 本链耗时: %s（自动计时落 timer_records.jsonl）｜路径: %s" % (human, path_report))
 
 
@@ -240,28 +269,25 @@ def cmd_outline(args):
             txt = re.sub(r"<[^>]+>", "", s.get("text", ""))[:38]
             print("  %s %-9s %s" % (t, s.get("type", ""), txt))
     print("========== 费用速算（主选，不含自选） ==========")
-    lo = hi = 0.0
-    for e in data.get("expenses", []):
-        if (e.get("billing") or {}).get("optional"):
-            continue
-        unit = e.get("unit", "")
-        mult = 2 if unit == "每人" else (e.get("scope", {}).get("rooms", 1) if unit == "每间夜" else 1)
-        a = e.get("amount")
-        mn, mx = e.get("amount_min"), e.get("amount_max")
-        if a is not None:
-            l = hh = a * mult
-        elif mn is not None and mx is not None:
-            l, hh = mn * mult, mx * mult
-        else:
-            warns.append("费用 %s(%s) 无金额字段" % (e.get("id"), e.get("label", "")[:12]))
-            continue
-        lo += l
-        hi += hh
-    print("合计: %.0f ~ %.0f CNY（2 人）｜人均 %.0f ~ %.0f" % (lo, hi, lo / 2, hi / 2))
-    n_meal = {}
-    for e in data.get("expenses", []):
-        if e.get("category") == "餐饮" and not (e.get("billing") or {}).get("optional"):
-            n_meal[e.get("ref", "?")] = 1
+    from validate_trip_data import V, budget_calc, check_budget_qty_semantics
+
+    v = V()
+    if check_budget_qty_semantics(data, v):
+        print("无法给出费用合计，请先修正上方 V29 提示的每人计费次数。")
+        sys.exit(1)
+    if v.warns:
+        warns.append("每人计费次数有待确认项，请核对上方 V29 提示。")
+    budget = budget_calc(data, v)
+    pax = data.get("meta", {}).get("pax") or {}
+    n = (pax.get("adults") or 0) + (pax.get("children") or 0)
+    if v.fails or n < 1:
+        print("无法给出费用合计：请确认人数与费用明细/汇率。")
+        sys.exit(1)
+    lo, hi = budget["total"]
+    print("合计: %.0f ~ %.0f %s（%d 人）｜人均 %.0f ~ %.0f"
+          % (lo, hi, budget["quote"], n, lo / n, hi / n))
+    if budget["pending_items"]:
+        warns.append("%d 项费用待核，未计入合计" % len(budget["pending_items"]))
     print("========== 预警 ==========")
     if not warns:
         print("（无）")

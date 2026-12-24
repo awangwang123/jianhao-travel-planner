@@ -3,7 +3,7 @@
 用法: py prep_fetch.py "城市名" "lat,lon" "2026-11-16" [--days 8] [--out prep_data.json] [--allow-allratestoday]
   坐标=目的地中心（Nominatim 可查）；日期=出发日
 抓取清单（全部为确定性 API，无需判断力）：①日照日出（sunrise-sunset.org 逐日）
-②汇率（默认仅 Frankfurter，显式允许后才在失败时改查 AllRatesToday）③POI 坐标批量（Nominatim，从 stdin 传 POI 列表可选）
+②汇率（默认仅 Frankfurter，显式允许后才在失败时改查 AllRatesToday）。请自行提供城市中心坐标，入口不接收景点列表。
 产出: JSON 落盘+控制台摘要。天气/门票/美食=判断性数据，仍走 LLM 实查通路（铁律 1 不适用本脚本）。
 """
 import datetime, json, math, sys, time, urllib.request, urllib.parse

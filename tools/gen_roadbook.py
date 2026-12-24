@@ -10,7 +10,8 @@ gen_roadbook.py —— P3 M2 渲染引擎 v0.1
 import io, json, re, sys, os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pricing import expense_mult  # 计费口径唯一正本（Codex 五轮复核）
+from pricing import expense_mult, format_budget_range  # 计费口径唯一正本（Codex 五轮复核）
+from slow_walk import compile_walk, render_slot_status, render_walk
 from fact import fact_display, resolve_slot_t, fill_slot_text  # 事实展示派生唯一正本（R6 fact 接通；R8 引用派生；R9 文案占位符）
 from consistency import (  # 骨架 pin / CSS 资产 / 版式闸，与 pipeline 用的是同一套
     verify_skeleton_assets, collect_problems, css_of, fingerprint_text)
@@ -168,7 +169,7 @@ def r_day_brief(brief, slots, I):
     return "\n".join(out)
 
 
-def r_day(d, I):
+def r_day(d, I, walk_by_slot=None):
     """v0.4 数据驱动渲染：day 块=骨架注释官方结构（作者 17:xx 打回修正版）
     顺序：day-head → 🧭今日速览 → 动线图 → photos → .slot×N（机位灰字小字紧随对应 slot=v3.56③）
     → Plan B → 你知道吗。作者拍板：删「今日交通/住」卡片（内容少时显空）；引用名不进正文"""
@@ -178,6 +179,9 @@ def r_day(d, I):
     parts.append('<div class="day-head"><span class="day-idx">DAY %d · %s</span>'
                  '<h3>%s</h3><span class="today-badge">· 今天</span></div>'
                  % (d["day"], esc(label), esc(h3)))
+    if any(s.get("id") in (walk_by_slot or {}) for s in d.get("slots") or []):
+        parts.append('<p class="warn-line">慢行：时刻仅作安排，出发前先看每段状态。'
+                     '待核不走，已取消地点不按地图补走。</p>')
     if d.get("brief"):
         parts.append(noterow("🧭", "今日速览", d["brief"]))
     if d.get("day_brief"):
@@ -198,12 +202,21 @@ def r_day(d, I):
         ref = s.get("ref")
         if ref:  # R9：班次时刻文案占位符 {dep}/{arr} 由正本填充（同一班次时刻不手写两处）
             body = fill_slot_text(body, I.get(ref), "days[%s] slot %s" % (d.get("day"), s.get("id")))
+        leg = (walk_by_slot or {}).get(s.get("id"))
+        if leg:
+            status = render_slot_status(leg)
+            if leg["status"] == "cancelled":
+                body = status + "<p>原计划：" + esc(leg["to"]) + "。</p>"
+            else:
+                body = status + body
         # v3.56③ 机位=slot-body 内部子 div（宏村 DOM 真身：<div class="slot-body">…<div style="灰字">📷…</div></div>）
         # 独立平级 div 会视觉"顶出来"——作者 10-21 点破的排版问题
         # v1.1 机位挂 slot_ref（稳定 id）——slot_t 时间字符串匹配已废弃
         #（Codex 变更实验 2026-10-21：改时段文字即静默丢机位）
         cam_html = "".join(cam_row(c) for c in (d.get("cam") or [])
                            if c.get("slot_ref") == s.get("id"))
+        if leg and leg["status"] == "cancelled":
+            cam_html = ""
         # R6 正文 fact 接通 + R8 引用派生：slot.t 支持 fact 结构与 {tr_ref, field} 引用形态——
         # 引用形态查业务记录正本派生（改正本一处，正文/表格/导览图自动同步，核实状态不丢）
         t_disp = s.get("t", "")
@@ -227,7 +240,7 @@ def r_day(d, I):
         if not c.get("slot_ref"):
             parts.append(cam_row(c))
     if d.get("planb"):
-        parts.append('<div class="note-row" style="background:var(--warn-soft)">'
+        parts.append('<div class="note-row" data-itinerary-role="planb" style="background:var(--warn-soft)">'
                      '<span class="ic">🛟</span><span><b>当日 Plan B：</b>%s</span></div>'
                      % esc(d["planb"]))
     if d.get("knowhow"):
@@ -272,17 +285,21 @@ def r_cost(data):
     used_allratestoday = False
     total_lo = total_hi = 0.0
     paid_lo = paid_hi = 0.0
-    pend = est = 0
+    est = 0
     lines = []
     cat_sum = {}  # 大头项统计（B13：三数字卡=总计/人均/大头项）
-    pend_items = []  # 待核逐项披露（替代旧计数卡）
+    pend_items, optional_items = [], []  # 待核、自选与主案分开
     pax_all = m["pax"]["adults"] + m["pax"].get("children", 0)
     for e in data.get("expenses") or []:
-        if e.get("tier") != "主选" or (e.get("inclusion") or {}).get("included_in"):
+        if (e.get("inclusion") or {}).get("included_in"):
+            continue
+        if e.get("tier") in {"备选", "可选"}:
+            optional_items.append(e)
+            continue
+        if e.get("tier") != "主选":
             continue
         vs = e.get("verify_status")
         if vs == "pending":
-            pend += 1
             pend_items.append(e)
             continue
         if vs == "estimated":
@@ -306,30 +323,53 @@ def r_cost(data):
         if e.get("pay_status") == "已付":
             paid_lo += lo_c
             paid_hi += hi_c
-        # B14（Codex 六轮）：乘数系数>1 时在金额格里展示推导链，读者可复算
-        unit = e.get("unit", "")
+        # 金额列显示折算后小计；需要时附原币种、数量及税率，避免把原单价放在目标币种列。
         qty = e.get("qty", 1)
-        coef = qty * expense_mult(e, pax_all)
-        if e.get("amount") is not None:
-            amt_s = "%.0f" % e["amount"]
-        else:
-            amt_s = "%s~%s" % (lo, hi)
-        if coef > 1:
-            unit_cn = {"每人": "/人", "每间夜": "/晚", "每晚": "/晚", "每天": "/天"}.get(unit, "")
-            base = e.get("amount", lo)
-            amt_s += "（%s%s ×%s = %.0f）" % (base, unit_cn, qty, lo_c)
+        scope_mult = expense_mult(e, pax_all)
+        base_amt = "%.0f" % lo if lo == hi else "%.0f~%.0f" % (lo, hi)
+        amt_s = "%.0f" % lo_c if lo_c == hi_c else "%.0f~%.0f" % (lo_c, hi_c)
+        if qty != 1 or scope_mult != 1 or rate != 1 or e.get("price_mode") == "净价+税":
+            factors = [base_amt + " " + cur]
+            if qty != 1:
+                factors.append("数量 %s" % qty)
+            if scope_mult != 1:
+                factors.append("人数/房间 %s" % scope_mult)
+            if e.get("price_mode") == "净价+税":
+                factors.append("税系数 %g" % (1 + (e.get("tax_rate") or 0)))
+            if rate != 1:
+                factors.append("汇率 %g" % rate)
+            amt_s += "（%s）" % " × ".join(factors)
         lines.append((e.get("category", "杂项"), e.get("label", "?"), amt_s,
                       e.get("source", "")))
-    th = '<tr><th>项</th><th>估算（%s）</th><th>说明/来源</th></tr>' % target
-    trs = "".join("<tr><td>%s</td><td>%s</td><td style='font-size:.85rem'>%s</td></tr>" % (r[1], r[2], r[3]) for r in lines)
+    th = '<tr><th>项</th><th style="white-space:normal">估算（%s）</th><th style="white-space:normal">说明/来源</th></tr>' % target
+    trs = "".join("<tr><td>%s</td><td>%s</td><td style='font-size:.85rem'>%s</td></tr>" % (esc(r[1]), esc(r[2]), esc(r[3])) for r in lines)
     big_cat = max(cat_sum, key=cat_sum.get) if cat_sum else "—"
-    big_item = "%s %.0f 元" % (big_cat, cat_sum.get(big_cat, 0)) if cat_sum else "—"
+    big_item = "%s %.0f %s" % (big_cat, cat_sum[big_cat], "元" if target == "CNY" else target) if cat_sum else "—"
     pend_lines = ""
     if pend_items:
-        rows = "".join("<li>%s（%s %s）</li>" % (e.get("label", "?"), e.get("amount", e.get("amount_min", "?")), e.get("currency", ""))
+        rows = "".join("<li>%s（金额待核）</li>" % esc(e.get("label", "?"))
                        for e in pend_items)
         pend_lines = ('<div class="warn-line" style="margin-top:10px">⚠ 待核未计入合计：'
                       '<ul style="margin:6px 0 0 18px">%s</ul></div>' % rows)
+    opt_lines = []
+    for e in optional_items:
+        lo = e.get("amount", e.get("amount_min"))
+        hi = e.get("amount", e.get("amount_max"))
+        status = e.get("verify_status")
+        if status == "pending" or lo is None or hi is None:
+            amount = "金额待核"
+        else:
+            amount = format_budget_range(lo, hi)
+            if lo == hi:
+                amount = amount.split("~", 1)[0]
+            amount += " " + e.get("currency", "") + "（计费口径：" + e.get("unit", "") + "）"
+            if status == "estimated":
+                amount += " · 估算"
+            if e.get("price_mode") == "净价+税":
+                amount += " · 未含税"
+        opt_lines.append("<li>%s：%s</li>" % (esc(e.get("label", "?")), esc(amount)))
+    optional_html = ("<p><b>备选／可选费用</b>（原币单价，不计入主案）</p><ul>%s</ul>" % "".join(opt_lines)
+                     if opt_lines else "")
     n_pax = m["pax"]["adults"] + m["pax"].get("children", 0)
     per = "（人均同额）" if n_pax == 1 else "（%d 人分摊）" % n_pax
     fx_note = "" if fx else "；全程 CNY 按 1:1 计（无外币支出，fx 表省略）"
@@ -339,21 +379,23 @@ def r_cost(data):
     return "\n".join([
         '<div class="eyebrow">心里有数</div>',
         '<h2>预算（主案口径）</h2>',
-        '<p class="lead">口径=主案全链花销（不含购物与替代差额，替代见尾注）；金额为实查/估算，'
-        '估算项逐条标注；自选项单列不进合计；1 人出行合计即人均%s。</p>' % fx_note,
+        '<p class="lead">仅合计明细账中已核实或已估算的主选费用，不等于整趟开销。'
+        '待核与备选费用另列，不进主案；独自出行时合计即人均%s。</p>' % fx_note,
         '<div class="stats" style="display:flex;flex-wrap:wrap;gap:8px">',
-        '  <div class="stat"><div class="n">%.0f~%.0f</div><div class="l">合计 %s%s</div></div>' % (total_lo, total_hi, target, per),
+        '  <div class="stat"><div class="n">%s</div><div class="l">合计 %s%s</div></div>' % (format_budget_range(total_lo, total_hi), target, per),
         '  <div class="stat"><div class="n">%.0f~%.0f</div><div class="l">人均 %s</div></div>' % (total_lo / max(pax_all, 1), total_hi / max(pax_all, 1), target),
         '  <div class="stat"><div class="n">%s</div><div class="l">大头项</div></div>' % big_item,
         "</div>",
         (pend_lines if pend_lines else ""),
         '<div style="overflow-x:auto"><table class="tb">'
-        '<colgroup><col style="width:20%%"><col style="width:15%%"><col style="width:65%%"></colgroup>'
+        '<colgroup><col style="width:24%%"><col style="width:42%%"><col style="width:34%%"></colgroup>'
         '%s%s</table></div>' % (th, trs),
+        optional_html,
         '<p style="font-size:.86rem;color:var(--ink2);margin-top:12px">'
-        '<b>自选另计</b>：%s——不进主线合计。%s</p>'
-        % (data["meta"].get("optional_note", "无"),
-           data["meta"].get("budget_tail_note", "")),
+        '<b>自选另计</b>：%s。%s</p>'
+        % (esc(m.get("optional_note", "未列选项不计入主案")),
+           esc(m.get("budget_tail_note", ""))),
+        '<p><b>隐藏成本</b>：明细账未列的停车、寄存、交通附加费、服务费等需另行核对；未计入不代表免费。</p>',
     ])
 
 
@@ -460,7 +502,10 @@ def r_ticket(data):
             rows[i][1] = ("%.0f 元" % e["amount"]) if cur == "CNY" else ("%.0f %s" % (e["amount"], cur))
         elif idx[ref].get("price_display"):
             rows[i][1] = idx[ref]["price_display"]  # 兼容回退：expenses 无对应明细时用旧字段
-            legacy += 1
+            # 免费开放行（price_display 无数字）不属「金额绕过明细账」——免费本无明细可挂，
+            # 只对带数字的回退计 legacy（v1.21 候选：示范册免费票误报 WARN 的修正）
+            if re.search(r"\d", idx[ref]["price_display"]):
+                legacy += 1
         # 说明轨（B07 八/九轮）：优先业务正文；缺失显式未核实兜底，禁保留静态确定句
         if idx[ref].get("text"):
             rows[i][2] = idx[ref]["text"]
@@ -569,7 +614,8 @@ def r_overview_body(data):
     parts.append('<div class="weather">\n%s\n</div>' % wdays)
     parts.append(O["weather_note"])
     # B17（Codex 十轮）：总览图同入 .pp 容器（img max-width 约束全局生效，裸 1280px 图=四视口溢出真凶）
-    parts.append('<div class="pp" style="display:flex;flex-wrap:wrap;gap:8px">' + O["figure_html"] + "</div>")
+    if O.get("figure_html"):
+        parts.append('<div class="pp" style="display:flex;flex-wrap:wrap;gap:8px">' + O["figure_html"] + "</div>")
     # B16（Codex 六轮）：总览动线图=家族基准件（无则缺件，由数据提供 route_svg_html）
     if O.get("route_svg_html"):
         parts.append(O["route_svg_html"])
@@ -726,9 +772,10 @@ def main():
     # logo / logo-sub / title / 占位符与填稿指引清理
     h = h.replace('<div class="logo">【目的地】<span>.</span></div>',
                   '<div class="logo">%s<span>.</span></div>' % esc(m["destination"].split("（")[0]), 1)
+    party_size = m["pax"]["adults"] + m["pax"].get("children", 0)
     days_cn = "%d 天 %d 晚" % (need_days, max(0, need_days - 1))
     h = h.replace('<div class="logo-sub">【N 天 N 晚】 · 【人数结构】</div>',
-                  '<div class="logo-sub">%s · %d 人</div>' % (days_cn, m["pax"]["adults"]), 1)
+                  '<div class="logo-sub">%s · %d 人</div>' % (days_cn, party_size), 1)
     h = h.replace("<title>【目的地】路书 · 基准骨架</title>",
                   "<title>%s</title>" % esc(m["title"]), 1)
     h = h.replace("<h2>【目的地】路书 · 【行程主题】</h2>",
@@ -746,11 +793,17 @@ def main():
     # 打印页眉+页脚占位符（先长后短，防子串先被吃；回填册靠基线切块覆盖，新册须自填）
     dw = m["date_window"]["start"].replace("2026-", "") + "~" + m["date_window"]["end"].replace("2026-", "")
     h = h.replace("【出发地】出发 · 【日期区间】 · 【人数结构】",
-                  "%s出发 · %s · %d 人" % (esc(m["home_city"]), esc(dw), m["pax"]["adults"]))
+                  "%s出发 · %s · %d 人" % (esc(m["home_city"]), esc(dw), party_size))
     h = h.replace("【出发地】出发 · 【日期区间】",
                   "%s出发 · %s" % (esc(m["home_city"]), esc(dw)))
-    h = h.replace("【实查日期】", m.get("checked_at_label", "2026-10-20"))
-    h = h.replace("【人数结构】", "%d 人" % m["pax"]["adults"])
+    checked_label = str(m.get("checked_at_label") or "").strip()
+    if m.get("demo") is True or not checked_label:
+        notice = "虚构示范 · 不供实际出游" if m.get("demo") is True else "未提供查证日期 · 出行前请核实"
+        h = h.replace("信息 【实查日期】联网实查 · 未核实项已标注", notice)
+        h = h.replace("信息 【实查日期】实查", notice)
+    else:
+        h = h.replace("【实查日期】", esc(checked_label))
+    h = h.replace("【人数结构】", "%d 人" % party_size)
     # Codex 评审抓的两个漏网（review_v381）：①当日高亮 TRIP 日期映射（骨架写死示例日期）
     trip_js = ", ".join('"%s-%s":"day%d"' % (m["date_window"]["start"][:4], d["date"], d["day"])
                         for d in data["days"])
@@ -784,8 +837,10 @@ def main():
     ov_body = r_overview_body(data) or B.get("overview_body", "")
     prep = r_prep_gear(data) or B.get("prep_gear", "")
     h = replace_section(h, "overview", ov_body + "\n" + prep)
+    slow = compile_walk(data)
+    walk_by_slot = {x["slot_id"]: x for x in slow[2]} if slow else None
     for i in range(1, need_days + 1):
-        day_html = B.get("day%d" % i) or r_day(data["days"][i - 1], I)
+        day_html = B.get("day%d" % i) or r_day(data["days"][i - 1], I, walk_by_slot)
         h = replace_section(h, "day%d" % i, day_html)
     # cost=基线原版直渲（回填册 作者拍板）；新册无 blocks=程序细算 r_cost（明细账→预算=schema 设计）
     cost_html = B.get("cost") or r_cost(data)
@@ -794,7 +849,7 @@ def main():
     h = replace_section(h, "sos", take(r_sos(data), "sos", "应急"))
     h = replace_section(h, "boost", take(r_boost(data), "boost", "备选"))
     h = replace_section(h, "gift", take(r_gift(data), "gift", "特产"))
-    h = replace_section(h, "drive", take(r_drive(data), "drive", "路程"))
+    h = replace_section(h, "drive", take(r_drive(data), "drive", "路程") + render_walk(slow))
     h = replace_section(h, "stay", take(r_stay(data), "stay", "住宿"))
     h = replace_section(h, "ticket", take(r_ticket(data), "ticket", "门票"))
     h = replace_section(h, "tips", take(r_tips(data), "tips", "提示"))

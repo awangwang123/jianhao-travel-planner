@@ -1,19 +1,18 @@
 # -*- coding: utf-8 -*-
 """setup_pack.py —— 首次开工一条命令：校验 SHA256 → 中文名安全解压 → 清点 → 复制工作副本
 用法:
-  py tools/setup_pack.py <下载的zip路径> --sha256 <发布页标注值> [--work pkg_work]
+  py setup_pack.py <下载的zip路径> --sha256 <发布页标注值> [--work pkg_work]
 说明:
   - Windows 自带解压会损坏 assets 下中文文件名（洛阳实测缺陷①）——本工具用 Python zipfile
     按 UTF-8 标志解压，杜绝该坑
-  - 工作副本为全量复制（一切改动在副本内，原始解压目录保持只读参考）
+  - 把同版本的安装脚本和 ZIP 放在一起；保留原 ZIP，安装不覆盖已有目录
 """
 import argparse
 import hashlib
-import io
-import json
 import os
 import shutil
 import sys
+import tempfile
 import zipfile
 
 TOP = "jianhao-travel-planner"
@@ -28,6 +27,8 @@ def sha256_file(p):
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("zip_path")
     ap.add_argument("--sha256", default="", help="发布页标注的 SHA256（建议必填，防下载损坏）")
@@ -47,27 +48,33 @@ def main():
             sys.exit(1)
         print("SHA256 match OK")
 
-    base = os.path.dirname(zp)
-    unz = os.path.join(base, "_unzip_v118" if "v1.18" in zp else "_unzip")
-    if os.path.exists(unz):
-        shutil.rmtree(unz)
-    os.makedirs(unz)
-    with zipfile.ZipFile(zp) as z:
-        z.extractall(unz)
-    src = os.path.join(unz, TOP)
-    if not os.path.isdir(src):
-        print("FAIL: 解压后找不到", TOP)
-        sys.exit(1)
-    n = sum(len(fs) for _, _, fs in os.walk(src))
-    print("unzipped: %d files" % n)
-
     work = os.path.abspath(args.work)
-    if os.path.exists(work):
-        shutil.rmtree(work)
-    shutil.copytree(src, work)
-    wn = sum(len(fs) for _, _, fs in os.walk(work))
-    print("work copy:", work, "(%d files)" % wn)
-    print("SETUP_OK — 下一步: py tools/pipeline.py new <目的地> --days 3 --start YYYY-MM-DD --dir", os.path.join(args.work, "out"))
+    if os.path.lexists(work):
+        print("FAIL: 工作目录已存在，未覆盖:", work)
+        print("请用 --work 指定一个新的目录。")
+        sys.exit(1)
+
+    with tempfile.TemporaryDirectory(prefix="jianhao-unpack-") as unz:
+        with zipfile.ZipFile(zp) as z:
+            z.extractall(unz)
+        src = os.path.join(unz, TOP)
+        if not os.path.isdir(src):
+            print("FAIL: 解压后找不到", TOP)
+            sys.exit(1)
+        if not os.path.isfile(os.path.join(src, "assets", "路书_基准骨架.html")):
+            print("FAIL: 包中缺少中文文件名的路书基准骨架，未创建工作目录")
+            sys.exit(1)
+        n = sum(len(fs) for _, _, fs in os.walk(src))
+        print("unzipped: %d files" % n)
+        os.makedirs(os.path.dirname(work), exist_ok=True)
+        try:
+            shutil.copytree(src, work)
+        except FileExistsError:
+            print("FAIL: 工作目录已存在，未覆盖:", work)
+            sys.exit(1)
+    print("work copy:", work, "(%d files)" % n)
+    print("SETUP_OK — 进入工作目录后生成首册：")
+    print("  python tools/pipeline.py full fixtures/demo/demo_full.json my-demo.html")
 
 
 if __name__ == "__main__":

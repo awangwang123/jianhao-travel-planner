@@ -79,3 +79,39 @@ def png_check(src):
         except Exception as exc:
             return False, "PIL 打不开: %s（%d 字节）" % (exc, len(raw))
     return True, "%dx%d 结构+像素校验通过（PIL 不可用，%d 字节）" % (w, h, len(raw))
+
+
+def visible_rgb(image):
+    """Normalize palette and alpha before checking what a reader would see."""
+    rgba = image.convert("RGBA")
+    bg = Image.new("RGBA", rgba.size, (242, 239, 233, 255))
+    return Image.alpha_composite(bg, rgba).convert("RGB")
+
+
+def basemap_pixels_issue(image):
+    """Reject known empty basemaps, not individual solid sea/park tiles."""
+    if min(image.size) < 32:
+        return "底图尺寸不足（至少 32×32 像素）"
+    extrema = visible_rgb(image).getextrema()
+    if all(lo == hi for lo, hi in extrema):
+        return "纯色空白底图（合成像素无变化）"
+    return None
+
+
+def basemap_data_uri_issue(src):
+    """For generated map rasters only; no Pillow means no pixel-level pass."""
+    prefix = "data:image/png;base64,"
+    if not src.startswith(prefix):
+        return "缺少内嵌 PNG 底图"
+    if not HAS_PIL:
+        return "无法验证底图像素：请先安装 Pillow（python -m pip install Pillow）"
+    try:
+        raw = base64.b64decode(src[len(prefix):], validate=True)
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.format != "PNG":
+                return "底图声明为 PNG，但文件格式不符"
+            im.verify()
+        with Image.open(io.BytesIO(raw)) as im:
+            return basemap_pixels_issue(im)
+    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+        return "底图 PNG 数据无法解码或损坏"

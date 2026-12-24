@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(PKG, "assets"))   # 包内 basemap_tool（相对路径）
 sys.path.insert(0, HERE)                          # fact.resolve_slot_t（正文同一闸门）
-from basemap_tool import lonlat_to_tile_px, stitch   # noqa: E402
+from basemap_tool import BasemapError, lonlat_to_tile_px, stitch   # noqa: E402
 from fact import resolve_slot_t                      # noqa: E402
 
 PAD = 60
@@ -229,10 +229,10 @@ def auto_layout(points, pos, W, H):
         if ent[5]:          # 显式锚点不重放
             continue
         r_i = ent[4]
-        clash = any(ent[4] is not q and not (r_i[2] < q[0] or r_i[0] > q[2]
+        overlaps_label = any(ent[4] is not q and not (r_i[2] < q[0] or r_i[0] > q[2]
                                              or r_i[3] < q[1] or r_i[1] > q[3])
                     for q in placed)
-        if not clash:
+        if not overlaps_label:
             continue
         placed = [q for q in placed if q is not r_i]
         x, y = pos[ent[0]["key"]]
@@ -345,7 +345,11 @@ def main():
     for name, mp in (spec.get("maps") or {}).items():
         bbox, z = mp["bbox"], int(mp["z"])
         print("[%s] stitch..." % name)
-        meta = stitch(tuple(bbox), z, os.path.join(maps_dir, mp["base"]))
+        try:
+            meta = stitch(tuple(bbox), z, os.path.join(maps_dir, mp["base"]))
+        except BasemapError as exc:
+            print("FAIL: 地图 %s：%s。请核查底图来源与缓存；本次不回写地图、不生成新成品。" % (name, exc))
+            sys.exit(1)
         W0[0], W0[1] = meta["w"], meta["h"]
         P = lambda ll: node_px(ll[0], ll[1], z, tuple(bbox))
         pos = {p["key"]: P(p["lonlat"]) for p in mp["points"]}

@@ -1,64 +1,34 @@
 # Jianhao · Travel Roadbooks
 
-[中文说明](README.md) · [Tutorial (Chinese)](TUTORIAL.md) · [Releases](https://github.com/awangwang123/jianhao-travel-planner/releases) · [Contributing](CONTRIBUTING.md)
+[中文说明](README.md) · [Releases](https://github.com/awangwang123/jianhao-travel-planner/releases) · [Report an issue](https://github.com/awangwang123/jianhao-travel-planner/issues)
 
-**An AI skill pack that checks a trip online and writes a roadbook you can open on a phone or a computer.**
+Plan a trip with an AI assistant and save the result as a single HTML file. Open it on your phone to find the day's route, reservations, meal suggestions and budget, even when you're offline.
 
-This is not a website you log into. It is a folder plus a workflow (`SKILL.md`). Any assistant that can read files and use the web can run it: ask where you leave from, the dates, and who is going; look the facts up; then hand you a roadbook you can actually follow.
+**Language.** This page introduces the Chinese release. The workflow, sample roadbook and many field names are in Chinese. The public package does not promise a fully English interface.
 
-The full Chinese guide, screenshots, and version notes are in [README.md](README.md).
+[Phone preview](preview/demo-mobile.png) · [Desktop preview](preview/demo-desktop.png)
 
-## What you get
+## Try the offline demo
 
-- A Markdown fact source, plus a **single HTML file**: a full copy that opens offline, and a slim copy you can deploy on your own server
-- Checks with sources for the facts that matter (re-check the forecast before you leave)
-- A real photo for each day and a hand-drawn route map
-- Meals with a place, a dish, and a per-person price when that price was actually checked
-- A food-intel card that keeps growing, city by city
-- Public pages with no private residue
-- `tools/checklist.py`, so you can see whether a draft passed the mechanical gates. A green checklist does not replace checking trains, tickets, and prices yourself
-
-## Install in any AI agent
-
-Python 3.8+ with the standard library is enough for the bundled tools. You do not need Claude Code, a paid API, or a platform login.
-
-1. Download a [release zip](https://github.com/awangwang123/jianhao-travel-planner/releases), or clone this repo. Keep the folder name `jianhao-travel-planner`.
-2. Put that folder where the agent can read it (its workspace, or `~/.claude/skills/` if you use Claude Code). The path that must exist is `jianhao-travel-planner/SKILL.md`.
-3. Tell the agent:
-
-> This is a travel-planning skill pack. Read **all** of SKILL.md before you do anything. Do **not** rewrite it into a summary or a short entry file — the full workflow is the procedure. Then run stage 0: ask me where I leave from, the date window, and who is traveling. Start only after I confirm.
-
-4. Leave `assets/` (HTML skeletons) and `tools/` (checks and generators) where they are. Do not flatten or rename them.
-
-If the agent starts writing without asking, send: "Follow SKILL.md stage 0 and ask me first (origin, dates, party). Do not assume a departure city."
-
-Say the brief in one go when you can: origin, date window, how many people and how they are related, and anyone with special needs.
-
-Step-by-step with self-checks: [TUTORIAL.md](TUTORIAL.md) (Chinese). One-page tool path: [QUICKSTART.md](QUICKSTART.md).
-
-Stable zips are on [Releases](https://github.com/awangwang123/jianhao-travel-planner/releases). `main` is the development line and can differ from the latest release — **use Releases when you want the stable pack**.
-
-## Tool mode
-
-You can also skip the skill install and fill `trip_data.json` using [schema.md](schema.md):
+Download the release ZIP, `setup_pack.py` and `SHA256SUMS.txt` from the same release into a new folder. Use the packaged ZIP instead of GitHub's automatically generated source archive. In the first command, substitute the actual ZIP filename and its checksum from `SHA256SUMS.txt`.
 
 ```bash
-python tools/pipeline.py full fixtures/demo/demo_full.json my-demo.html --visual
+python3 setup_pack.py "jianhao-travel-planner_v1.21.zip" --sha256 "REPLACE_WITH_ZIP_SHA256" --work "jianhao-travel-planner"
+cd "jianhao-travel-planner"
+python3 tools/pipeline.py full fixtures/demo/demo_full.json my-demo.html
 ```
 
-`--visual` checks desktop and phone screenshots and needs Playwright. Without it, that step is reported as SKIP. Offline regression (no network, no API keys):
+Run one line at a time. On Windows, use `py -3` in place of `python3`. Stop if setup fails or the target folder already exists. If you already have a complete checkout, run only the last line from the project root.
 
-```bash
-python tools/test_route_semantics.py
-python tools/test_abroad.py
-python tools/test_abroad_semantics.py
-python tools/test_synth_regression.py
-```
+Open `my-demo.html` in a browser. The fictional three-day trip includes six illustrations and no maps. Tap 第 2 天 for day two, then 目录 → 预算 for the budget. The example total is CNY 2,050 for two people. All example prices and places are fictional. Regenerate older files to get the new mobile navigation.
 
-## Links
+## Plan a real trip
 
-- [Chinese README](README.md) — the full introduction
-- [Changelog](CHANGELOG.md) — v1.0 through the current release
-- [Contributing](CONTRIBUTING.md)
-- [Issues](https://github.com/awangwang123/jianhao-travel-planner/issues) · [City wish pool](https://github.com/awangwang123/jianhao-travel-planner/discussions/1)
-- License: [MIT](LICENSE)
+1. Keep `SKILL.md`, `assets/` and `tools/` together. Give the folder to an assistant that can read and write files, run Python and look up current information. A chat-only assistant can help draft a plan.
+2. Specify the departure city, dates, party, travel pace and budget. Say whether the budget includes travel to and from the destination.
+3. Choose route maps and daily photos independently before generation. With both off, the schedule, navigation and budget remain available.
+4. Ask for a local HTML file, source notes and any unresolved questions. Check connections, tickets and prices before you travel. Web links and live services need a connection.
+
+Working with the tools directly? See the [quick start](QUICKSTART.md) and [data guide](schema.md) in Chinese. Map imagery and photo processing may require Pillow and network access. Browser checks need Playwright and a browser. Automated checks cannot verify a booking or establish that a fare is current.
+
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)

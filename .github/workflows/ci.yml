@@ -25,6 +25,16 @@ jobs:
       - name: Run stdlib regression tests
         run: |
           python tools/test_route_semantics.py
+          python tools/test_budget_integrity.py
+          python tools/test_outline_budget.py
+          python tools/test_itinerary_change.py
+          python tools/test_slow_walk.py
+          python tools/test_first_run.py
           python tools/test_abroad.py
           python tools/test_abroad_semantics.py
           python tools/test_synth_regression.py
+      - name: Install Pillow for map QA
+        run: python -m pip install Pillow
+
+      - name: Run basemap regression
+        run: python tools/test_basemap_quality.py

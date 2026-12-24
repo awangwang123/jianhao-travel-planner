@@ -23,3 +23,10 @@ def expense_mult(e, pax_all):
     if unit in ("每次", "每天", "每单"):
         return 1  # 按次/天/单计，适用人数≠计费数量（Codex 六轮复核）
     return 1
+
+
+def format_budget_range(lo, hi):
+    """Same visible format for the generator and the ledger-to-HTML check."""
+    def money(n):
+        return ("%.2f" % n).rstrip("0").rstrip(".")
+    return "%s~%s" % (money(lo), money(hi))

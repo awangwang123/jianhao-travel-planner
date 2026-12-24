@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
 """
 make_demo_book.py —— 完整示范样本（虚构目的地「云溪镇」3 天，非任何真实地点）
-用途: 新手第一次跑通——照 README「工具模式」四步生成含导览图的示范册，
+用途: 新手第一次跑通——照 README「工具模式」一条全链命令离线生成示范册，
       成品检查（checklist 默认模式）应 FAIL 0。
 边界: 全部人名/店名/价格均为虚构演示数据；与 fixtures/synth/（最小合成册，仅测试链路）
       和 fixtures/good_full.json（校验规则演示）分工不同——本样本目标是「完整且检查全过」。
 用法: py make_demo_book.py  → 产出 fixtures/demo/demo_full.json
-配图: v1.18 起 7 张为 1200x750 虚构示意插画（每张标注「虚构示意 · 非真实景点」）。
+配图: 随册 6 张日程配图为 1200x750 虚构示意插画（每张标注「虚构示意 · 非真实景点」）。
       配图以 base64 常量内嵌（本脚本保持纯标准库、零第三方依赖）：更换配图只需
       把对应 FIG_* 常量里的 base64 串换成新图编码（任意「图片转 base64」工具均可
-      生成 PNG 的 base64），改完重跑本脚本再走四步链即可。
+      生成 PNG 的 base64），改完重跑本脚本再走全链即可。
 """
 import io
 import json
@@ -2612,19 +2612,19 @@ def make_demo():
     misc = [{"id": "x001", "name": "旅行意外险（3 天）", "text": "示范：杂项也要有费用落点"}]
     expenses = [
         {"id": "e001", "ref": "tr001", "category": "城际交通", "label": "去程高铁",
-         "amount": 156, "currency": "CNY", "unit": "每人", "qty": 2, "price_mode": "含税",
+         "amount": 156, "currency": "CNY", "unit": "每人", "qty": 1, "price_mode": "含税",
          "tier": "主选", "pay_status": "待付", "verify_status": "verified",
          "checked_at": "2026-10-24", "source": "虚构演示数据"},
         {"id": "e002", "ref": "tr004", "category": "城际交通", "label": "返程高铁",
-         "amount": 156, "currency": "CNY", "unit": "每人", "qty": 2, "price_mode": "含税",
+         "amount": 156, "currency": "CNY", "unit": "每人", "qty": 1, "price_mode": "含税",
          "tier": "主选", "pay_status": "待付", "verify_status": "verified",
          "checked_at": "2026-10-24", "source": "虚构演示数据"},
         {"id": "e003", "ref": "t001", "category": "门票", "label": "云溪漂流",
-         "amount": 128, "currency": "CNY", "unit": "每人", "qty": 2, "price_mode": "含税",
+         "amount": 128, "currency": "CNY", "unit": "每人", "qty": 1, "price_mode": "含税",
          "tier": "主选", "pay_status": "待付", "verify_status": "verified",
          "checked_at": "2026-10-24", "source": "虚构演示数据"},
         {"id": "e004", "ref": "t002", "category": "门票", "label": "溪南古镇",
-         "amount": 60, "currency": "CNY", "unit": "每人", "qty": 2, "price_mode": "含税",
+         "amount": 60, "currency": "CNY", "unit": "每人", "qty": 1, "price_mode": "含税",
          "tier": "主选", "pay_status": "待付", "verify_status": "verified",
          "checked_at": "2026-10-24", "source": "虚构演示数据"},
         {"id": "e005", "ref": "s001", "category": "住宿", "label": "云溪客栈 2 晚",
@@ -2667,13 +2667,12 @@ def make_demo():
                     "source": "虚构演示"}],
             "city_code": "yxz",
             "optional_note": "茶歇/手信等自选项单列，不进主线合计",
-            "checked_at_label": "2026-10-24",
+            "demo": True,
             # v1.18: 页尾图源/动线覆盖——本册配图为虚构示意插画，如实标注禁谎报 Pexels/OSRM
             "photo_credit": "配图为虚构示意插画（程序化绘制，非真实景点照片）",
             "photo_credit_source": "全部配图随本包生成（虚构示意，不来自图库）",
             "route_credit": "动线为程序化拓扑示意图，非等比例、非真实路径",
-            "budget_tail_note": "隐藏成本已留行：景区交通/停车/服务费/小费——本册无自驾，"
-                                "含班线车 8 元/段与码头寄存 10 元余量口径。",
+            "budget_tail_note": "本册无自驾；明细账未列的班线车与码头寄存费用需另核。",
         },
         "tickets": tickets, "stays": stays, "meals": meals, "flights": [],
         "transports": transports, "misc": misc, "expenses": expenses,
@@ -2761,10 +2760,17 @@ def make_demo():
                                        "cols": ["餐", "推荐", "备选"],
                                        "rows": [["午餐", "码头大排档（烤鱼）", "桥头小吃"],
                                                 ["晚餐", "古镇酒家（溪虾）", "巷内私房菜"]]}],
-                           "tail_title": "必吃清单（演示）", "tail_body": "溪鱼与豆腐煲是本地两样招牌。",
-                           "tail_cards": [], "tail_footer": None,
-                           "upgrade_note": "升级体验：古镇酒家二楼临水位需提前一天订（演示口径）。"},
+                           "tail_title": "必吃清单（演示）",
+                           "tail_body": "溪鱼与豆腐煲是本地两样招牌。升级体验：古镇酒家二楼临水位需提前一天订（演示口径）。",
+                           "tail_cards": [], "tail_footer": None},
     }
+    # 虚构地点没有真底图；首跑明确关地图，不把示意 SVG 冒充真地图。
+    book["image_options"] = {"map": False, "photo": True}
+    book.pop("routes", None)
+    book["overview_structured"].pop("figure_html", None)
+    book["meta"]["route_credit"] = "虚构演示册不提供地图，行程只用于演示工具"
+    for day in book["days"]:
+        day.pop("svg_html", None)
     return book
 
 

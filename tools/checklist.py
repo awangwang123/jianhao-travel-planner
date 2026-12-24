@@ -226,22 +226,39 @@ else:
 # 缺真底图的册子此前可带 WARN 一路绿灯到交付（指纹一致只证样式同源，证不了真底图实际生成）。
 # 形态判据：真底图=zoomable SVG 内嵌 <image> PNG base64（route_map 产物）；竖向示意兜底=route-svg 纯线条。
 # v1.20：map=off 记不适用+矛盾闸；map=off 由 gen 注入标记判定（防用户手写标记漏检——标记只由 gen 写）。） ----------
-_zoom_n = len(re.findall(r"<svg[^>]*class=['\"]zoomable['\"][^>]*>", t))
-_baseimg_n = len(re.findall(r"<image[^>]*(?:xlink:)?href=['\"]data:image/png;base64,", t))
-_rsvg_n = len(re.findall(r"<svg[^>]*class=['\"]route-svg['\"][^>]*>", t))
+from mapcheck import inspect_basemaps
+from imgcheck import basemap_data_uri_issue
+
+_maps = inspect_basemaps(t)
+_zoom_n, _baseimg_n, _rsvg_n = len(_maps.maps), _maps.baseimg_count, _maps.route_count
 if _mopt and not OPT_MAP:
-    if _zoom_n or _baseimg_n:
-        addf("导览图真底图", "配置声明地图关闭，但成品检出真底图导览图（zoomable %d/内嵌底图 %d）——配置与成品矛盾，核对 image_options 与生成环节"
-             % (_zoom_n, _baseimg_n))
+    if _zoom_n or _baseimg_n or _rsvg_n:
+        addf("导览图真底图", "配置声明地图关闭，但成品检出导览图或内嵌底图——核对 image_options 与生成环节")
     else:
         results.append(("SKIP", "导览图真底图", "不适用（配置声明：本册无地图）"))
         print("⏭ [SKIP] 导览图真底图 | 不适用（配置声明：本册无地图）")
-elif _zoom_n and _baseimg_n:
-    extra = "；另有 %d 张竖向兜底残留（建议 map_spec.clear_routes 退役竖向数据）" % _rsvg_n if _rsvg_n else ""
-    addp("导览图真底图", "%d 张真底图导览图在位（内嵌底图）%s" % (_zoom_n, extra))
-elif _rsvg_n and not _zoom_n:
+elif _zoom_n:
+    issues = []
+    for section, sources in _maps.maps:
+        if len(sources) != 1:
+            issues.append("%s：每张导览图应有且仅有一张底图，实际 %d 张" % (section, len(sources)))
+        else:
+            issue = basemap_data_uri_issue(sources[0])
+            if issue:
+                issues.append("%s：%s" % (section, issue))
+    if _mopt and OPT_MAP:
+        # 明确开地图时，总览与每天都必须存在；不能拿一张好图给其他缺图的区块代签。
+        missing = sorted(set(["overview"] + days) - {section for section, _ in _maps.maps})
+        if missing:
+            issues.append("缺导览图区块：" + "、".join(missing))
+    if issues:
+        addf("导览图真底图", "；".join(issues))
+    else:
+        extra = "；另有 %d 张竖向兜底残留（建议清理 routes）" % _rsvg_n if _rsvg_n else ""
+        addp("导览图真底图", "%d 张底图已解码，未检出纯色空白（点位与路线仍需核对）%s" % (_zoom_n, extra))
+elif _rsvg_n:
     addf("导览图真底图", "%d 张竖向示意兜底、真底图 0 张——本册未达完整交付标准；"
-         "确认降级（无网/瓦片源失败）须在交付说明声明示意稿口径，且不计完整交付达标" % _rsvg_n)
+         "降级必须明示，不计完整交付达标" % _rsvg_n)
 else:
     addf("导览图真底图", "未检出真底图导览图（zoomable %d/内嵌底图 %d/竖向兜底 %d）——完整路书必含真底图导览图"
          % (_zoom_n, _baseimg_n, _rsvg_n))

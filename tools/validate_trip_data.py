@@ -15,7 +15,7 @@ from datetime import date, datetime, time, timedelta
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pricing import expense_mult  # 计费口径唯一正本（Codex 五轮复核）
 
-if hasattr(sys.stdout, "buffer"):
+if __name__ == "__main__" and hasattr(sys.stdout, "buffer"):
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
 # ---------- 枚举（与 schema.md 同步） ----------
@@ -63,7 +63,12 @@ FIX_HINTS = {
     "V24": "overview_structured.weather 每项必须是 {d,w,t} 三个非空字符串键的对象——字符串数组渲染会 TypeError（M9C R4 实证）；空数组=缺按天天气格（家族基准件）",
     "V25": "当天缺餐行：在 days[n].slots 补一条 type=meal 的 slot（ref 绑 meals 表、text 以「早餐·/午餐·/晚餐·」开头）——补数据不是拿无关 slot 补字面词过闸；确无该餐（如索道长间隔）在相关 slot 文案写明「午/晚餐…安排」自然覆盖",
     "V26": "真底图导览数据：按 schema §5c 填 map_spec.maps（bbox/z/points 坐标须当次实查，禁编造——0/null 占位=未实查必拦）；确实出不了图（无网/瓦片源失败）保留 maps 空+交付说明声明示意稿口径",
+    "V31": "逐段填写来回交通、景点的核实状态；未经核实不填可执行时间，核实不了不走",
+    "V30": "预算说明只写范围；所有金额、币种、数量都录入 expenses，备选或待核费用明确标档",
+    "V28": "先核对主选门票与实际时段绑定；已移除或未选的票不要计入主预算；预算正文使用唯一明细账生成",
     "V27": "图像选项：image_options={map:bool, photo:bool}（§5d，缺省=双开）；map:false 时删 map_spec.maps、photo:false 时清 assets——声明与数据必须一致，矛盾即拦",
+    "V29": "预算数量口径：unit=每人 的费用小计=单价×qty×人数（人数自动乘），qty 只能填每人的次数（车票/门票通常 1）——把误填进 qty 的人数删掉；确属每人重复多次，label 注明「每人×次数」",
+    "V32": "换景点复核：请核对 itinerary_changes 中的旧景点别名、新景点名称及目标时段 replacement_slot。",
 }
 
 
@@ -501,6 +506,9 @@ def check_map_spec(data, v):
     """V26（v1.20 候选九批）: 真底图导览图数据闸——
     坐标占位/类型错=FAIL（坐标必须当次实查，禁编造）；map_spec 缺失或 maps 空=合法但必须显式 WARN
     （渲染将走竖向示意兜底，交付说明须声明示意稿口径——禁止静默退回已否定样式，M9 长沙实锤）。"""
+    options = data.get("image_options")
+    if isinstance(options, dict) and options.get("map") is False:
+        return  # V27 单独拦截「关闭地图但仍带数据」；V26 不要求关闭项给底图
     spec = data.get("map_spec")
     if not isinstance(spec, dict):
         v.warn("V26", "map_spec 缺失——本册将无真底图导览图（渲染走竖向示意兜底）。"
@@ -1230,11 +1238,20 @@ def ticket_date_binding_check(data, v):
         return
     tick_idx = {t.get("id"): t for t in data.get("tickets", []) if t.get("id")}
     used_at = {}
+    slot_dates = {}
     for d in data.get("days", []):
         for s in d.get("slots", []):
             ref = s.get("ref")
             if ref in tick_idx and d.get("date"):
                 used_at.setdefault(ref, set()).add(d["date"])
+            if s.get("type") == "spot" and s.get("id") and d.get("date"):
+                slot_dates[s["id"]] = d["date"]
+    for tid, ticket in tick_idx.items():
+        covered = ticket.get("covered_slot_ids")
+        if isinstance(covered, list):
+            for sid in covered:
+                if isinstance(sid, str) and sid in slot_dates:
+                    used_at.setdefault(tid, set()).add(slot_dates[sid])
     bad = checked = 0
 
     def _bind_range(t):
@@ -1274,6 +1291,46 @@ def ticket_date_binding_check(data, v):
     else:
         v.ok("V22", "无日期绑定票（未绑定的预约规则请人工确认）")
 
+
+
+_PAX_MARK_RE = re.compile(r"每人\s*[×xX*]\s*(\d+)(?!\d|\.\d)")
+
+
+def check_budget_qty_semantics(data, v):
+    """V29 按人计费时检查次数。试算和完整校验共用此规则。"""
+    pax = (data.get("meta") or {}).get("pax") or {}
+    pax_all = pax.get("adults", 0) + pax.get("children", 0)
+    problems = 0
+    warned = False
+    for i, e in enumerate(data.get("expenses") or []):
+        if e.get("unit") != "每人":
+            continue
+        qty = e.get("qty", 1)
+        label = str(e.get("label") or "")
+        w = "expenses[%d](%s)" % (i, label)
+        # 只检查重复次数，单价仍可有小数。兼容 JSON 中的 2.0。
+        if not (type(qty) is int or (isinstance(qty, float) and qty.is_integer())) or qty < 1:
+            v.fail("V29", w, "每人费用的 qty 应为正整数次数，当前为 %r" % qty)
+            problems += 1
+            continue
+        qty = int(qty)
+        marks = _PAX_MARK_RE.findall(label)
+        if marks and all((n.lstrip("0") or "0") == str(qty) for n in marks):
+            continue
+        pax_eff = expense_mult(e, pax_all)
+        if qty > 1 and qty == pax_eff:
+            v.fail("V29", w, "unit=每人 且 qty=%s 与人数 %s 相等，疑似人数误填进 qty。"
+                   "本行将按 %s 人份计费。确属每人重复 %s 次，请核实后在 label 注明「每人×%s」。"
+                   % (qty, pax_eff, qty * pax_eff, qty, qty))
+            problems += 1
+        elif marks or qty > 1:
+            warned = True
+            why = "标注与次数不符" if marks else "未说明每人重复次数"
+            v.warn("V29", "%s：%s。当前按每人 %s 次计算，请核对 qty 与「每人×次数」标注。" %
+                   (w, why, qty))
+    if not problems and not warned:
+        v.ok("V29", "按人计费的数量检查通过")
+    return problems
 
 
 def budget_calc(data, v):
@@ -1428,6 +1485,40 @@ def main():
     check_map_spec(data, v)
     check_image_options(data, v)
     check_structured_fields(data, v)
+    from itinerary_change import compile_records
+    try:
+        changes = compile_records(data, required="--require-change" in args)
+        if changes:
+            v.ok("V32", "换点记录与目标时段合法（成品另查正文）")
+    except ValueError as exc:
+        v.fail("V32", "itinerary_changes", str(exc))
+    from slow_walk import compile_walk
+    try:
+        walk = compile_walk(data, required="--require-slow-walk" in args)
+        if walk:
+            v.ok("V31", "慢行路段有明确状态；待核或取消不当作可执行")
+    except ValueError as exc:
+        v.fail("V31", "slow_walk", str(exc))
+    if "--strict-budget" in args:
+        from budget_integrity import notes_issues, ticket_budget_issues
+        note_problems = notes_issues(data)
+        for where, problem in note_problems:
+            v.fail("V30", where, problem)
+        if not note_problems:
+            v.ok("V30", "预算备注为纯文本口径说明；没有手写数字")
+        issues = ticket_budget_issues(data)
+        if (data.get("blocks") or {}).get("cost"):
+            issues.append(("blocks.cost", "全链不验收手写预算块：请改用明细账生成，说明迁至 meta.budget_tail_note"))
+        for where, problem in issues:
+            v.fail("V28", where, problem)
+        if not issues:
+            v.ok("V28", "计入主预算的门票均关联主线；预算块由明细账生成")
+        if issues or note_problems:
+            print("RESULT: FAIL（预算归属、备注或手写预算块不合格，不输出可能误导的预算试算）")
+            sys.exit(1)
+    if check_budget_qty_semantics(data, v):
+        print("RESULT: FAIL（请先修正上方 V29 提示的每人计费次数，暂停预算试算）")
+        sys.exit(1)
     summary = budget_calc(data, v)
 
     if summary and not [f for f in v.fails if f == "V10"]:

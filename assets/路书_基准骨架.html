@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN" data-skeleton-version="1.20.0">
-<!-- skeleton-version: 1.20.0 -->
+<html lang="zh-CN" data-skeleton-version="1.20.2">
+<!-- skeleton-version: 1.20.2 -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="generator" content="jianhao-travel-planner · 基准骨架 · 指纹 134ca5b45d">
+<meta name="generator" content="jianhao-travel-planner · 基准骨架 · 指纹 4c3a8c7213">
 <title>【目的地】路书 · 基准骨架</title>
 <script>document.documentElement.classList.add('js');</script>
 <!-- 版式唯一正本：assets/路书_基准骨架.css。下面这一块必须与该文件逐字相同。改版式只改 css，再原样回填本块，并更新 assets/skeleton_pin.json 的 version 与 css_fingerprint。 -->
@@ -95,7 +95,7 @@ table.tb{width:100%;border-collapse:collapse;margin-top:14px;font-size:.85rem;ba
 .day-idx{font-size:.62rem;letter-spacing:.14em;color:var(--ink3)}
 .day-head h3{font-size:1.15rem;font-weight:800}
 .today-badge{display:none;font-size:.7rem;padding:4px 12px;border-radius:99px;background:var(--accent);color:var(--on-accent);font-weight:700;align-items:center;gap:6px}
-.day.today .today-badge{display:inline-flex}
+.day.today .today-badge,.day-section-today .today-badge{display:inline-flex}
 .slot{display:grid;grid-template-columns:96px 1fr;gap:14px;padding:14px 0;border-bottom:1px dashed var(--line)}
 .slot:last-of-type{border-bottom:none}
 .slot-time{font-size:.78rem;font-weight:700;color:var(--accent);padding-top:2px}
@@ -196,17 +196,77 @@ b,strong{color:var(--ink)}
 .mlead{font-size:.82rem;color:var(--ink3);line-height:1.7;margin:.2em 0 .5em}
 .brief-m{display:none}
 @media(max-width:900px){.day_brief_tb{display:none}.brief-m{display:table;width:100%;border-collapse:collapse;margin-top:4px}.brief-m td{vertical-align:top;padding:8px 0;border-bottom:1px solid var(--line)}.brief-m tr.mgrp td{border-bottom:none;padding:16px 0 2px;font-size:.82rem;font-weight:700;color:var(--accent);letter-spacing:.08em}.brief-m td.mt{width:96px;min-width:96px;white-space:nowrap;font-size:.75rem;color:var(--ink2);line-height:1.5;padding-right:8px}.brief-m td.mt.hard{font-weight:700;color:var(--ink)}.brief-m td.ma{line-height:1.6;padding-left:2px}.brief-m td.ma b{font-size:.9rem}.brief-m .mhow{font-size:.8rem;color:var(--ink2);margin-top:2px;line-height:1.7}.brief-m .medge{font-size:.76rem;color:#6B5A22;margin-top:2px;line-height:1.6}}
+
+/* 移动端目录。桌面和打印沿用原侧栏。未启用脚本时，原链接仍可直接跳转。 */
+.mtopnav,.mtn-quick,#mtnTocMenu{display:none}
+@media screen and (max-width:900px){
+  main section[id]{scroll-margin-top:calc(var(--mtnh,0px) + 8px)}
+  #overview h1{text-wrap:balance}
+  .side nav{width:100%}
+  .side nav a{min-height:44px;background:var(--surface);border:1px solid #c9cfc4;line-height:1.45}
+  .side nav a[href^="#day"]{width:100%;justify-content:space-between}
+  .side nav a[href^="#day"]::after,.mtn-day::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg);color:var(--accent);flex:none;margin:0 4px}
+  .mtopnav.ready~.side{display:none}
+  .mtopnav.ready,.mtopnav.ready+.mtn-quick{background:#f2efe6;padding-inline:clamp(14px,4.6vw,36px)}
+  .mtopnav.ready{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:50;padding-top:calc(9px + env(safe-area-inset-top,0px));padding-bottom:9px}
+  .mtopnav.past{background:var(--surface);box-shadow:0 1px var(--line),0 3px 12px #3427060a}
+  .mtopnav-now{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.45;font-size:1.18rem;letter-spacing:.02em;font-weight:800}
+  .mtopnav-now span{color:var(--accent)}
+  .mtopnav.past .mtopnav-now{font-size:.86rem;letter-spacing:0}
+  .mtopnav .mbtn,.mtn-close,.mtn-more{font:inherit;cursor:pointer;color:var(--accent);font-size:.82rem;font-weight:600;line-height:1.35;min-height:44px;display:flex;align-items:center;justify-content:center;gap:9px;background:var(--surface);border:1px solid #bdc8bc;border-radius:11px;padding:0 13px}
+  .mtopnav .mbtn::before{content:"";width:16px;height:2px;background:currentColor;box-shadow:0 -5px,0 5px;border-radius:1px}
+  .mtopnav.ready+.mtn-quick{display:block;padding-top:3px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+  .mtn-tools,.mtn-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .mtn-tools a,.mtn-links a,.mtn-day,.mtn-more{cursor:pointer;min-height:46px;font-size:.85rem;font-weight:600;line-height:1.4;display:flex;align-items:center;gap:7px;color:var(--accent);transition:background .16s,border-color .16s}
+  .mtn-tools a,.mtn-links a,.mtn-more{justify-content:center;min-width:0;text-align:center;padding:7px 3px;background:var(--surface);border:1px solid #bcc8bb;border-radius:11px;box-shadow:0 2px 3px #33290008}
+  .mtn-tools a::before{content:"";width:1.07rem;height:1.07rem;flex:none;background:currentColor;-webkit-mask:var(--glyph) center/contain no-repeat;mask:var(--glyph) center/contain no-repeat}
+  .mtn-tools [href="#overview"]{--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='black' stroke-width='1.8'%3E%3Crect x='3' y='3' width='7' height='7' rx='1.5'/%3E%3Crect x='14' y='3' width='7' height='7' rx='1.5'/%3E%3Crect x='3' y='14' width='7' height='7' rx='1.5'/%3E%3Crect x='14' y='14' width='7' height='7' rx='1.5'/%3E%3C/svg%3E")}
+  .mtn-tools [href="#drive"]{--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='black' stroke-width='2'%3E%3Ccircle cx='5' cy='6' r='2.5'/%3E%3Ccircle cx='19' cy='18' r='2.5'/%3E%3Cpath d='M7.5 6h9.5a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h9.5'/%3E%3C/svg%3E")}
+  .mtn-tools [href="#boost"]{--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='black' stroke-width='1.9' stroke-linejoin='round'%3E%3Cpath d='M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4.5L6 21z'/%3E%3C/svg%3E")}
+  .mtn-list{margin-top:11px;background:var(--surface);border:1px solid #d6d5c9;border-radius:14px;box-shadow:0 2px 5px #42361708}
+  .mtn-day{padding:9px 13px 9px 11px;min-height:52px;gap:12px;color:var(--ink);font-weight:550}
+  .mtn-day+.mtn-day{border-top:1px solid var(--line)}
+  .mtn-day:first-child{border-radius:14px 14px 0 0}
+  .mtn-day:last-child{border-bottom-left-radius:14px;border-bottom-right-radius:14px}
+  .mtn-day b{padding:5px 8px;background:var(--accent-soft);border-radius:7px;font-size:.74rem;font-weight:700;white-space:nowrap;line-height:1.35;color:var(--accent)}
+  .mtn-day span{flex:1;min-width:0;overflow-wrap:anywhere}
+  .mtn-quick .mtn-day span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .mtn-more{margin-top:9px;width:100%;font-size:.79rem}
+  .mtn-more::after{content:"";border:solid currentColor;border-width:0 2px 2px 0;width:6px;height:6px;transform:rotate(45deg);margin-top:-4px}
+  .mtn-links{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:12px}
+  .mtn-links a{overflow-wrap:anywhere;font-size:.8rem}
+  .mtn-links:empty,.mtn-list:empty{display:none}
+  .mtn-day.on{background:var(--accent-soft)}
+  .mtn-day.on b,.mtn-tools a.on,.mtn-links a.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+  .mtn-day:active,.mtn-tools a:active,.mtn-links a:active,.mtn-more:active,.mtopnav .mbtn:active{background:#d7e6da;color:#173e2c}
+  #mtnTocMenu[open]{display:block;position:fixed;inset:0;margin:auto;width:min(94vw,510px);max-width:none;max-height:88vh;max-height:88dvh;padding:0 14px 16px;border:0;background:var(--bg);color:var(--ink);border-radius:18px;overflow:auto;overscroll-behavior:contain;box-shadow:0 14px 54px #17251838}
+  #mtnTocMenu::backdrop{background:rgba(16,31,23,.42)}
+  .mtn-heading{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:10px 0;background:var(--bg);font-size:1rem}
+  .mtn-close{width:44px;font-size:1.35rem;line-height:1}
+  html:has(#mtnTocMenu[open]){overflow:hidden}
+}
+@media screen and (max-width:359px){
+  .mtn-tools a{gap:5px;font-size:.78rem}
+  .mtn-day{gap:8px;padding-inline:8px;font-size:.81rem}
+  .mtn-day b{padding-inline:6px}
+  .mtn-links{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 </style>
 </head>
 <body>
 <a class="skip" href="#main">跳到主要内容</a>
-<div class="mtopnav" id="mtopnav" role="navigation" aria-label="手机顶部导航">
+<div class="mtopnav" id="mtopnav">
   <span class="mtopnav-now" id="mtnNow"></span>
-  <button class="mbtn" id="mtnDaysBtn" aria-expanded="false" aria-controls="mtnDaysMenu">行程 ▾</button>
-  <button class="mbtn" id="mtnTocBtn" aria-expanded="false" aria-controls="mtnTocMenu">目录 ☰</button>
+  <button class="mbtn" id="mtnTocBtn" aria-haspopup="dialog" aria-controls="mtnTocMenu">目录</button>
 </div>
-<div class="mtopnav-menu" id="mtnDaysMenu" aria-label="按天跳转"></div>
-<div class="mtopnav-menu" id="mtnTocMenu" aria-label="全册目录"></div>
+<nav class="mtn-quick" id="mtnQuick" aria-label="行程直达"></nav>
+<dialog id="mtnTocMenu" aria-labelledby="mtnHeading">
+  <div class="mtn-heading">
+    <strong id="mtnHeading">目录</strong>
+    <button class="mtn-close" type="button" aria-label="关闭目录" autofocus>×</button>
+  </div>
+  <nav aria-label="全册目录"></nav>
+</dialog>
 <div class="toolbar" role="group" aria-label="阅读工具">
   <button class="tbtn" id="fontDec" aria-label="字号调小">A−</button>
   <button class="tbtn" id="fontInc" aria-label="字号调大">A＋</button>
@@ -295,6 +355,7 @@ b,strong{color:var(--ink)}
     if (sec){
       var card = sec.querySelector(".day");
       if (card) card.classList.add("today");
+      else sec.classList.add("day-section-today");
       function jumpToday(){ lockNav(todayId); sec.scrollIntoView({behavior:"instant", block:"start"}); }
       /* 布局稳定后再跳（固定 600ms 会撞上 SVG/字体重排，落点漂移一整个区块——东京版实测） */
       if (document.readyState === "complete"){ setTimeout(jumpToday, 300); }
@@ -365,92 +426,141 @@ b,strong{color:var(--ink)}
   }, { passive:true });
   bt.addEventListener("click", function(){ window.scrollTo({ top:0, behavior:"smooth" }); });
 
-  /* ---------- 7. 手机顶部导航（≤900px）：当前章节/按天/目录，全部从本册内容自动生成 ---------- */
+  /* ---------- 7. 手机直达与全册目录：从原导航取链接，桌面和无脚本阅读沿用原侧栏 ---------- */
   var nav = document.getElementById("mtopnav");
-  if (!nav) return;
-  var daysMenu = document.getElementById("mtnDaysMenu"),
-      tocMenu = document.getElementById("mtnTocMenu"),
-      nowEl = document.getElementById("mtnNow"),
-      daysBtn = document.getElementById("mtnDaysBtn"),
-      tocBtn = document.getElementById("mtnTocBtn");
-
-  /* 章节标题表：main section → 标题文本（当天数/板块变化时零维护） */
-  var secTitle = {};
-  Array.prototype.forEach.call(document.querySelectorAll("main section[id]"), function(s){
-    var h = s.querySelector("h1,h2,.day-head h3,.day-head");
-    var t = (h ? h.textContent : "").replace(/\s+/g, " ").trim();
-    secTitle[s.id] = t || s.id;
-  });
-
-  /* 按天菜单：section id 以 day 开头（自动天数，多天不挤一排——下拉列表） */
-  var dh = ['<div class="mtn-label">按天跳转</div>'];
-  Array.prototype.forEach.call(document.querySelectorAll('main section[id^="day"]'), function(s){
-    dh.push('<a href="#' + s.id + '">' + secTitle[s.id] + "</a>");
-  });
-  if (dh.length > 1) daysMenu.innerHTML = dh.join("");
-  else daysBtn.style.display = "none";
-
-  /* 目录菜单：本册实际存在的板块 = 左侧栏 nav 链接（单一直接来源，不另维护清单） */
-  var toc = ['<div class="mtn-label">目录</div>'];
-  Array.prototype.forEach.call(document.querySelectorAll(".side nav a"), function(a){
-    toc.push('<a href="' + a.getAttribute("href") + '">' + a.textContent.trim() + "</a>");
-  });
-  tocMenu.innerHTML = toc.join("");
-
-  function closeMenus(){
-    daysMenu.classList.remove("open"); tocMenu.classList.remove("open");
-    daysBtn.setAttribute("aria-expanded", "false"); tocBtn.setAttribute("aria-expanded", "false");
+  var menu = document.getElementById("mtnTocMenu");
+  if (!nav || !menu || !menu.showModal || !navLinks.length) return;
+  var nowEl = document.getElementById("mtnNow");
+  var quick = document.getElementById("mtnQuick");
+  var phone = window.matchMedia("(max-width:900px)");
+  var brand = document.querySelector(".side .logo");
+  var entries = navLinks.map(function(a){
+    var id = a.hash.slice(1), sec = document.getElementById(id);
+    if (!sec) return null;
+    var day = /^day(\d+)$/.exec(id);
+    var heading = sec.querySelector(".day-head h3") || sec.querySelector("h1,h2");
+    var label = a.textContent.trim();
+    var full = heading ? heading.textContent.trim() : label;
+    if (day){
+      // 优先使用作者的导航短名。旧生成器有时在第 12 字截断了括注。
+      label = label.replace(/^(第\s*\d+\s*天|Day\s*\d+)\s*[·｜|:：–-]?\s*/i,"");
+      if (label.length >= 12 && full.indexOf(label) !== -1)
+        label = full.slice(full.indexOf(label));
+      label = label.replace(/\s*[（(][^）)]*$/, "").replace(/[·｜|—\s]+$/, "");
+      if (!label || /^(第\s*\d+\s*天|Day\s*\d+)$/i.test(label)){
+        var idx = sec.querySelector(".day-idx");
+        var date = idx && idx.textContent.match(/\b(\d{1,2})-(\d{1,2})\b/);
+        label = date ? Number(date[1])+"月"+Number(date[2])+"日" : "查看行程";
+        full = label;
+      }
+    }
+    return {id:id, day:day && day[1], label:label, full:full, sec:sec};
+  }).filter(Boolean);
+  if (!entries.length) return;
+  var days = entries.filter(function(x){ return x.day; });
+  var direct = ["overview","drive","boost"];
+  var mobileLinks = [];
+  function group(parent,cls){
+    var list = document.createElement("div");
+    list.className = cls;
+    parent.appendChild(list);
+    return list;
   }
-  function bindToggle(btn, menu){
-    btn.addEventListener("click", function(ev){
-      ev.stopPropagation();
-      var was = menu.classList.contains("open");
-      closeMenus();
-      if (!was){ menu.classList.add("open"); btn.setAttribute("aria-expanded", "true"); }
+  function appendLink(parent, entry, compact){
+    var a = document.createElement("a");
+    a.href = "#" + entry.id;
+    if (entry.day){
+      a.className = "mtn-day";
+      var badge = document.createElement("b"), name = document.createElement("span");
+      badge.textContent = "第 " + entry.day + " 天";
+      name.textContent = compact ? entry.label.replace(/\s*[（(][^）)]*[）)]\s*$/, "") || entry.label : entry.label;
+      a.append(badge, name);
+      a.setAttribute("aria-label",badge.textContent+" · "+entry.full);
+    } else a.textContent = entry.label;
+    a.addEventListener("click",function(ev){
+      if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+      if (menu.open) menu.close();
+      lockNav(entry.id);
     });
+    mobileLinks.push(a);
+    parent.appendChild(a);
   }
-  bindToggle(daysBtn, daysMenu);
-  bindToggle(tocBtn, tocMenu);
-  /* 点菜单内链接 → 跳转后自动收起；点页面其他处 → 收起 */
-  [daysMenu, tocMenu].forEach(function(m){
-    m.addEventListener("click", function(ev){
-      if (ev.target.closest && ev.target.closest("a")) closeMenus();
+  function buildLinks(parent, compact){
+    var tools = group(parent, "mtn-tools");
+    entries.forEach(function(entry){
+      if (direct.indexOf(entry.id)!==-1) appendLink(tools,entry,false);
     });
-  });
-  document.addEventListener("click", function(ev){
-    if (!nav.contains(ev.target) && !(ev.target.closest && ev.target.closest(".mtopnav-menu"))) closeMenus();
-  });
-
-  /* 当前章节：视口顶部（导航下沿）所在 section → 标题 + 两菜单高亮 */
-  function curId(){
-    var h = parseFloat(document.documentElement.style.getPropertyValue("--mtnh")) || 56;
-    var y = window.scrollY + h + 40, cur = null;
-    Array.prototype.forEach.call(document.querySelectorAll("main section[id]"), function(s){
-      /* 文档坐标=视口坐标+scrollY（offsetTop 受 offsetParent/transform 体系干扰，实测滞后一个 section） */
-      if (s.getBoundingClientRect().top + window.scrollY <= y) cur = s.id;
-    });
-    return cur;
-  }
-  function updateNow(){
-    var id = curId();
-    if (!id) return;
-    nowEl.textContent = secTitle[id] || "";
-    [daysMenu, tocMenu].forEach(function(m){
-      Array.prototype.forEach.call(m.querySelectorAll("a"), function(a){
-        a.classList.toggle("on", a.getAttribute("href") === "#" + id);
+    var list = group(parent,"mtn-list");
+    (compact ? days.slice(0,3) : days).forEach(function(day){ appendLink(list,day,compact); });
+    if (compact && days.length>3){
+      var more = document.createElement("button");
+      more.type = "button"; more.className = "mtn-more";
+      more.textContent = "查看全部 " + days.length + " 天";
+      more.setAttribute("aria-haspopup","dialog");
+      more.addEventListener("click",openMenu);
+      parent.appendChild(more);
+    }
+    if (!compact){
+      var links = group(parent,"mtn-links");
+      entries.forEach(function(entry){
+        if (!entry.day && direct.indexOf(entry.id)===-1) appendLink(links,entry,false);
       });
+    }
+  }
+  buildLinks(quick,true);
+  buildLinks(menu.querySelector("nav"),false);
+  function openMenu(){
+    menu.showModal();
+    menu.scrollTop = 0;
+  }
+  document.getElementById("mtnTocBtn").addEventListener("click",openMenu);
+  menu.querySelector(".mtn-close").addEventListener("click",function(){ menu.close(); });
+  menu.addEventListener("click",function(ev){
+    if (ev.target!==menu) return;
+    var rect = menu.getBoundingClientRect();
+    if (ev.clientX<rect.left || ev.clientX>rect.right || ev.clientY<rect.top || ev.clientY>rect.bottom)
+      menu.close();
+  });
+
+  /* 小屏只显示一套导航。初始显示目的地，滚过直达区后改为当前章节。 */
+  var activeId, previousPast, scheduled=false;
+  function updateNow(){
+    scheduled = false;
+    if (!phone.matches) return;
+    var edge = nav.offsetHeight, past = quick.getBoundingClientRect().bottom <= edge;
+    var current = entries[0];
+    entries.forEach(function(entry){
+      if (entry.sec.getBoundingClientRect().top <= edge + 40) current = entry;
+    });
+    if (current.id === activeId && previousPast === past) return;
+    previousPast = past; activeId = current.id;
+    nav.classList.toggle("past",past);
+    nowEl.textContent = "";
+    if (!past && brand){
+      Array.prototype.forEach.call(brand.childNodes,function(n){ nowEl.appendChild(n.cloneNode(true)); });
+    } else {
+      nowEl.textContent = current.day ? "第 "+current.day+" 天 · "+current.label : current.label;
+    }
+    mobileLinks.forEach(function(a){
+      var here = a.hash === "#"+activeId;
+      a.classList.toggle("on",here);
+      if (here) a.setAttribute("aria-current","location");
+      else a.removeAttribute("aria-current");
     });
   }
-  window.addEventListener("scroll", updateNow, { passive: true });
-
-  /* 导航实高 → --mtnh：跳转 scroll-margin 与正文顶垫同步（字号放大/换行自适应） */
-  function setH(){
-    document.documentElement.style.setProperty("--mtnh", nav.offsetHeight + "px");
+  nav.classList.add("ready");
+  window.addEventListener("scroll",function(){
+    if (phone.matches && !scheduled){ scheduled=true; requestAnimationFrame(updateNow); }
+  },{passive:true});
+  function resizeNav(){
+    if (!phone.matches && menu.open) menu.close();
+    document.documentElement.style.setProperty("--mtnh",nav.offsetHeight+"px");
+    updateNow();
   }
-  setH();
-  window.addEventListener("resize", function(){ setH(); updateNow(); });
-  window.addEventListener("load", function(){ setH(); updateNow(); });
-  updateNow();
+  if (window.ResizeObserver) new ResizeObserver(resizeNav).observe(nav);
+  window.addEventListener("resize",resizeNav);
+  window.addEventListener("load",resizeNav);
+  resizeNav();
 })();
 </script>
 <script>
