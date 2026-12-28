@@ -2,7 +2,9 @@
 
 [返回首页](README.md) · [第一次使用](TUTORIAL.md) · [字段说明](schema.md) · [查证方法](sources_playbook.md)
 
-先按[首次生成](README.md#从下载包生成第一本路书)运行云溪镇示范，核对手机导航与预算。若人员均按单价收费，数量填每个人实际发生的次数。两人各坐一趟车，数量填 1。每人实际乘坐两次，数量填 2，名称注明「每人×2」。遇到 V29 先检查计费次数，V32 则核对换景点后的旧信息。
+先按[首次生成](TUTORIAL.md#从下载包生成第一本路书)运行云溪镇示范，用浏览器打开生成的文件，核对目录、六张插画和两人主方案合计 2,050 元。
+
+按人计费时，数量填每个人实际发生的次数。两人各坐一趟车，数量填 1。每人实际乘坐两次，数量填 2，名称注明「每人×2」。遇到 V29 先检查计费次数，V32 则核对换景点后的旧信息。
 
 ## 五步流程
 
@@ -52,8 +54,8 @@ py -3 tools/fetch_images.py embed pkg_work/trip_data.json --plan plan.json
 py -3 tools/pipeline.py full pkg_work/trip_data.json 成品.html --visual
 
 # 5. 交付：查看检查结果，说明待核项与跳过项。使用图片时核实来源与署名
-#    full 成功后自动生成「成品.html.交付摘要.md」（环节耗时/成品闸结果/产物清单/今日计时）——
-#    计时表自动出：py -3 tools/timer.py report --out 计时汇总.md
+#    full 成功后自动生成「成品.html.交付摘要.md」（环节耗时/成品闸结果/产物清单/本次计时）——
+#    独立整册计时见 PERFORMANCE.md，请从需求确认开始。
 #    报告口径：FAIL 条数、错误类型数、问题数是三种计数，分开列不混用（不作趋势结论的单一依据）。
 ```
 
@@ -63,11 +65,7 @@ py -3 tools/pipeline.py full pkg_work/trip_data.json 成品.html --visual
 
 ## 计时
 
-```bash
-py -3 tools/timer.py stage 需求加载   # 阶段切换时打点（需求/实查/填数/生成/复核）
-py -3 tools/timer.py report --out 计时汇总.md  # 收尾自动出计时表
-py -3 tools/timer.py list            # 查看自动记录
-```
+只生成成品时，查看 HTML 旁的交付摘要，里面列出本次各环节耗时。需要统计整册制作、实查、等待与返工时，从第一次需求确认起按[整册计时说明](PERFORMANCE.md)创建独立目录。通过计时工具调用完整流程即可，无需重复生成。
 
 ## 交付前再看一遍
 

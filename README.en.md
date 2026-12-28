@@ -6,9 +6,11 @@ Plan a trip with an AI assistant and save the result as a single HTML file. Open
 
 **Language.** This page introduces the Chinese release. The workflow, sample roadbook and many field names are in Chinese. The public package does not promise a fully English interface.
 
-[Phone preview](preview/demo-mobile.png) · [Desktop preview](preview/demo-desktop.png)
+[Download the interactive demo](preview/yunxi-3days.html) · [Phone preview](preview/demo-mobile.png) · [Desktop preview](preview/demo-desktop.png)
 
-## Try the offline demo
+On GitHub, open the demo file page and download `yunxi-3days.html`. Open the saved file in a browser. Tap 目录 (Menu) on a phone or use the sidebar on a computer. The three-day trip is fictional. You can explore it offline without installing anything.
+
+## Generate the offline demo
 
 Download the release ZIP, `setup_pack.py` and `SHA256SUMS.txt` from the same release into a new folder. Use the packaged ZIP instead of GitHub's automatically generated source archive. In the first command, substitute the actual ZIP filename and its checksum from `SHA256SUMS.txt`.
 
@@ -20,7 +22,7 @@ python3 tools/pipeline.py full fixtures/demo/demo_full.json my-demo.html
 
 Run one line at a time. On Windows, use `py -3` in place of `python3`. Stop if setup fails or the target folder already exists. If you already have a complete checkout, run only the last line from the project root.
 
-Open `my-demo.html` in a browser. The fictional three-day trip includes six illustrations and no maps. Tap 第 2 天 for day two, then 目录 → 预算 for the budget. The example total is CNY 2,050 for two people. All example prices and places are fictional. Regenerate older files to get the new mobile navigation.
+Open `my-demo.html` in a browser. The v1.21 download may use slightly different wording from the previews. The fictional three-day trip includes six illustrations and no maps. On a phone, open 目录 and choose 第 2 天 or 预算. On a desktop, use the sidebar. The main budget is CNY 2,050 for two people, excluding local transfers, pier storage and optional extras. All example prices and places are fictional. Regenerate older files to get the new mobile navigation.
 
 ## Plan a real trip
 

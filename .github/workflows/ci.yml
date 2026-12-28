@@ -30,6 +30,7 @@ jobs:
           python tools/test_itinerary_change.py
           python tools/test_slow_walk.py
           python tools/test_first_run.py
+          python tools/test_photo_options.py
           python tools/test_abroad.py
           python tools/test_abroad_semantics.py
           python tools/test_synth_regression.py
@@ -38,3 +39,13 @@ jobs:
 
       - name: Run basemap regression
         run: python tools/test_basemap_quality.py
+
+      - name: Run offline performance and timing checks
+        run: |
+          python tools/test_pipeline_timing.py
+          python tools/test_benchmark_pipeline.py
+          python tools/test_map_preflight.py
+          python tools/test_workflow_perf.py
+          python tools/test_map_cache.py
+          python tools/test_perf_intervals.py
+          python tools/test_perf_timing_integrity.py

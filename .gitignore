@@ -5,3 +5,6 @@ __pycache__/
 .timer_state.json
 timer_records.jsonl
 *.bak-v*
+.roadbook-timer/
+perf-runs/
+cv_debug.log

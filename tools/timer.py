@@ -1,155 +1,182 @@
 # -*- coding: utf-8 -*-
-"""timer.py —— v1.2 自动计时（任务书②④：不再让模型事后估算耗时；M6 两轮虚账教训）
-用法:
-  py timer.py start <标签>    # 记录开工时间戳
-  py timer.py end <标签>      # 记录收尾并结算差值 → timer_records.jsonl（追加）
-  py timer.py list            # 查看全部记录
-时间源=time.now()（date 等价），估算禁入。"""
-import io
+"""简易计时。整册并行及多轮返工请用 workflow_perf.py，每册单独一个 run。
+timer.py start 标签 | end 标签 | stage 阶段 | finish | list | report [--out 路径]
+在安装根目录保留旧日志位置。在其他目录启动，日志留在当地 .roadbook-timer。
+"""
+import argparse
+import hashlib
 import json
+import math
 import os
+from pathlib import Path
 import sys
+import tempfile
 import time
+import uuid
 
-# v1.2：stdout 不在此包装（print 全 ASCII）——模块级包装会在被 pipeline import 时
-# 重新包装宿主 stdout，旧 wrapper GC 关闭底层 buffer 致宿主 print 崩（I/O on closed file 实证）
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-TS_FILE = os.path.join(HERE, ".timer_state.json")
-LOG_FILE = os.path.join(HERE, "timer_records.jsonl")
+HERE = Path(__file__).resolve().parent
+LOCAL = HERE if Path.cwd().resolve() == HERE.parent or Path.cwd().resolve() == HERE else Path.cwd() / ".roadbook-timer"
+TS_FILE = LOCAL / ".timer_state.json"
+LOG_FILE = LOCAL / "timer_records.jsonl"
 
 
-def _now():
-    return time.strftime("%Y-%m-%d %H:%M:%S"), time.time()
+def stamp(epoch):
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(epoch))
+
+
+def _load():
+    if not TS_FILE.exists():
+        return {}
+    state = json.loads(TS_FILE.read_text(encoding="utf-8-sig"))
+    if not isinstance(state, dict):
+        raise ValueError("计时状态格式异常，已保留原文件")
+    return state
+
+
+def _save(state):
+    LOCAL.mkdir(exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=LOCAL, encoding="utf-8", delete=False) as fh:
+        tmp = Path(fh.name)
+        json.dump(state, fh, ensure_ascii=False, indent=2)
+    try:
+        os.replace(tmp, TS_FILE)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _append(row):
+    payload = json.dumps(row, ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
+    LOCAL.mkdir(exist_ok=True)
+    with LOG_FILE.open("a+b") as out:
+        # 旧日志可能恰好在换行前结束，也可能只剩半条。原字节留给读取器判断。
+        if out.seek(0, os.SEEK_END):
+            out.seek(-1, os.SEEK_END)
+            if out.read(1) != b"\n":
+                payload = b"\n" + payload
+        out.write(payload)
+
+
+def read_rows():
+    if not LOG_FILE.is_file():
+        return
+    with LOG_FILE.open("rb") as src:
+        for number, raw in enumerate(src, 1):
+            try:
+                item = json.loads(raw.decode("utf-8-sig"))
+                if not isinstance(item, dict):
+                    raise ValueError()
+                key = "stage" if item.get("type") == "stage" else "tag"
+                if not all(isinstance(item.get(k), str) and item[k] for k in (key, "end", "human")):
+                    raise ValueError()
+                if "seconds" in item and (not math.isfinite(item["seconds"]) or item["seconds"] < 0):
+                    raise ValueError()
+            except (ValueError, TypeError, OverflowError):
+                print("计时日志第 %d 行损坏，已隔离该条，汇总可能不完整" % number, file=sys.stderr)
+                continue
+            yield item
+
+
+def _row(start, seconds, **extra):
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ValueError("计时区间不合法，请核对系统时间")
+    return dict(start=stamp(start), end=stamp(start + seconds), seconds=round(seconds, 6),
+                human="%.3fs" % seconds, **extra)
 
 
 def start_timer(tag):
-    """函数 API（pipeline 自动计时用）：等价 CLI start。返回 start_epoch。"""
-    ts, epoch = _now()
-    state = {}
-    if os.path.exists(TS_FILE):
-        state = json.load(io.open(TS_FILE, encoding="utf-8"))
-    state[tag] = {"start_str": ts, "start_epoch": epoch}
-    io.open(TS_FILE, "w", encoding="utf-8").write(json.dumps(state, ensure_ascii=False, indent=1))
+    state = _load()
+    if not tag.strip() or tag == "_stage" or tag in state:
+        raise ValueError("标签为空、保留或已经开始，请先结束上一项")
+    epoch = time.time()
+    state[tag] = {"start_str": stamp(epoch), "start_epoch": epoch}
+    _save(state)
     return epoch
 
 
 def end_timer(tag, outcome="OK"):
-    """函数 API：结算并落盘（outcome 记成功/失败——R2：失败也是计时记录）。返回 human 时长。"""
-    ts, epoch = _now()
-    state = {}
-    if os.path.exists(TS_FILE):
-        state = json.load(io.open(TS_FILE, encoding="utf-8"))
-    st = state.pop(tag, None)
-    if st is None:
-        # R2：无预挂 start 时由入口自动补——起点未知则记「入口启动时刻起算」并在记录中声明
-        st = {"start_str": ts, "start_epoch": epoch, "auto_start": True}
-    dur = max(0.0, epoch - st["start_epoch"])
-    rec = {"tag": tag, "start": st["start_str"], "end": ts, "seconds": round(dur, 1),
-           "human": "%dm%02ds" % (int(dur // 60), int(dur % 60)),
-           "outcome": outcome}
-    if st.get("auto_start"):
-        rec["note"] = "入口自动起算（不含入口前的准备时间）"
-    with io.open(LOG_FILE, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    io.open(TS_FILE, "w", encoding="utf-8").write(json.dumps(state, ensure_ascii=False, indent=1))
-    return rec["human"]
+    state = _load()
+    if tag not in state or tag == "_stage":
+        raise ValueError("找不到该标签的开始时间，未写入估算值")
+    start = state.pop(tag)["start_epoch"]
+    row = _row(start, time.time() - start, tag=tag, outcome=outcome)
+    _append(row)
+    _save(state)
+    return row["human"]
+
+
+def switch_stage(name=None):
+    state = _load()
+    prev = state.pop("_stage", None)
+    if not prev and name is None:
+        raise ValueError("没有待结束阶段")
+    now = time.time()
+    scope = (prev or {}).get("scope") or uuid.uuid4().hex
+    if prev:
+        start = prev["epoch"]
+        _append(_row(start, now - start, type="stage", stage=prev["name"], scope=scope))
+    if name:
+        state["_stage"] = dict(name=name, epoch=now, start_str=stamp(now), scope=scope,
+                               book=(prev or {}).get("book"))
+    _save(state)
+
+
+def record_run(tag, start, seconds, outcome, data, output):
+    """进程单独持有本次起点。同名并发不共享 start/end 状态。"""
+    key = "\0".join(os.path.normcase(os.path.realpath(x)) for x in (data, output))
+    book = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+    row = _row(start, seconds, tag=tag, outcome=outcome, book=book, run=uuid.uuid4().hex)
+    _append(row)
+    state = _load()
+    active = state.get("_stage") or {}
+    stages = []
+    if active.get("scope") and active.get("book") in (None, book):
+        if not active.get("book"):
+            active["book"] = book
+            _save(state)
+        stages = [x for x in read_rows() if x.get("type") == "stage" and x.get("scope") == active["scope"]]
+    return stages + [row]
 
 
 def main():
-    if len(sys.argv) < 2:
-        print("usage: py timer.py start|end <标签> | list")
-        sys.exit(2)
-    cmd = sys.argv[1]
-    tag = sys.argv[2] if len(sys.argv) > 2 else ""
-    state = {}
-    if os.path.exists(TS_FILE):
-        state = json.load(io.open(TS_FILE, encoding="utf-8"))
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("cmd", choices=["start", "end", "stage", "finish", "list", "listall", "report"])
+    cli.add_argument("tag", nargs="?")
+    cli.add_argument("--out", default="计时汇总.md")
+    args = cli.parse_args()
+    cmd, tag = args.cmd, args.tag
+    if cmd in ("start", "end", "stage") and not (tag or "").strip():
+        cli.error("请填写标签或阶段名称")
     if cmd == "start":
-        ts, epoch = _now()
-        state[tag] = {"start_str": ts, "start_epoch": epoch}
-        io.open(TS_FILE, "w", encoding="utf-8").write(json.dumps(state, ensure_ascii=False, indent=1))
-        print("TIMER start [%s] %s" % (tag, ts))
+        print("开始", tag, stamp(start_timer(tag)))
     elif cmd == "end":
-        if not tag:
-            print("TIMER ERROR: end 需要标签")
-            sys.exit(2)
-        ts, epoch = _now()
-        if tag not in state:
-            print("TIMER ERROR: [%s] 没有 start 记录——禁止无起点结算（估算禁入）" % tag)
-            sys.exit(1)
-        st = state.pop(tag)
-        dur = epoch - st["start_epoch"]
-        rec = {"tag": tag, "start": st["start_str"], "end": ts, "seconds": round(dur, 1),
-               "human": "%dm%02ds" % (int(dur // 60), int(dur % 60))}
-        with io.open(LOG_FILE, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        io.open(TS_FILE, "w", encoding="utf-8").write(json.dumps(state, ensure_ascii=False, indent=1))
-        print("TIMER end [%s] %s -> %s -> %s" % (tag, st["start_str"], ts, rec["human"]))
-    elif cmd == "stage":
-        # v1.19：阶段打点（需求/实查/填数/生成/复核…）——自动记录各阶段起止，取代手填"约多少分钟"
-        if len(sys.argv) < 3:
-            print("TIMER ERROR: stage 需要阶段名，如: py timer.py stage 实查")
-            sys.exit(2)
-        stage = sys.argv[2]
-        ts, epoch = _now()
-        state = {}
-        if os.path.exists(TS_FILE):
-            state = json.load(io.open(TS_FILE, encoding="utf-8"))
-        prev = state.pop("_stage", None)
-        recs = []
-        if prev:
-            dur = epoch - prev["epoch"]
-            recs.append({"type": "stage", "stage": prev["name"], "end": ts,
-                         "seconds": round(dur, 1),
-                         "human": "%dm%02ds" % (int(dur // 60), int(dur % 60))})
-        state["_stage"] = {"name": stage, "epoch": epoch, "start_str": ts}
-        with io.open(LOG_FILE, "a", encoding="utf-8") as fh:
-            for r in recs:
-                fh.write(json.dumps(r, ensure_ascii=False) + "\n")
-        io.open(TS_FILE, "w", encoding="utf-8").write(json.dumps(state, ensure_ascii=False, indent=1))
-        if prev:
-            print("TIMER stage [%s] -> [%s]（上一段 %s %dm%02ds）" % (prev["name"], stage, prev["name"], int(dur // 60), int(dur % 60)))
-        else:
-            print("TIMER stage [%s] 开始（首段）" % stage)
-    elif cmd == "list" or cmd == "listall":
-        if os.path.exists(LOG_FILE):
-            for line in io.open(LOG_FILE, encoding="utf-8"):
-                r = json.loads(line)
-                print("%s  %s ~ %s  %s" % (r["tag"], r["start"], r["end"], r["human"]))
-        else:
-            print("(no records)")
-    elif cmd == "report":
-        # v128（交付文档自动汇总）：记录自动汇总成 markdown 计时表——TESTLOG 引用，不再手填「约多少分钟」
-        rows = []
-        if os.path.exists(LOG_FILE):
-            for line in io.open(LOG_FILE, encoding="utf-8"):
-                try:
-                    rows.append(json.loads(line))
-                except Exception:
-                    pass
-        lines = ["# 计时汇总（timer.py 自动生成 %s）" % time.strftime("%Y-%m-%d %H:%M:%S"), "",
-                 "## full 记录", "", "| 标签 | 起 | 止 | 时长 | 结果 |", "|---|---|---|---|---|"]
-        for r in rows:
-            if r.get("type") == "stage":
-                continue
-            lines.append("| %s | %s | %s | %s | %s |" % (r.get("tag"), r.get("start"), r.get("end"),
-                                                         r.get("human"), r.get("outcome", "")))
-        lines += ["", "## stage 阶段记录", "", "| 阶段 | 止于 | 时长 |", "|---|---|---|"]
-        for r in rows:
-            if r.get("type") == "stage":
-                lines.append("| %s | %s | %s |" % (r.get("stage"), r.get("end"), r.get("human")))
-        lines += ["", "> 时长=工具实测（time.now 差值），非估算。start 列=记录原值；stage 记录起点在切换时刻，"
-                      "无独立 start 字段属正常。"]
-        out = "计时汇总.md"
-        if "--out" in sys.argv:
-            out = sys.argv[sys.argv.index("--out") + 1]
-        io.open(out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
-        print("TIMER report written:", out, "(%d records)" % len(rows))
+        print("结束", tag, end_timer(tag))
+    elif cmd in ("stage", "finish"):
+        switch_stage(tag if cmd == "stage" else None)
+        print("当前阶段 " + tag if cmd == "stage" else "已结束最后阶段")
     else:
-        print("unknown cmd:", cmd)
-        sys.exit(2)
+        rows = list(read_rows())
+        if cmd == "report":
+            lines = ["# 当前目录计时历史", "", "阶段和流水线可能重叠，不能相加。单册记录请看交付摘要。", "",
+                     "| 标签或阶段 | 起 | 止 | 时长 | 结果 |", "|---|---|---|---|---|"]
+        for r in rows:
+            key = "stage:" + r["stage"] if r.get("type") == "stage" else r["tag"]
+            fields = [key, r.get("start", "-"), r["end"], r["human"], r.get("outcome", "")]
+            if cmd == "report":
+                lines.append("| " + " | ".join(str(x).replace("|", r"\|") for x in fields) + " |")
+            else:
+                print(*fields)
+        if cmd == "report":
+            dest = Path(args.out)
+            if dest.resolve() in (LOG_FILE.resolve(), TS_FILE.resolve()):
+                cli.error("不能覆盖计时记录")
+            dest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            print("计时汇总", dest, len(rows), "条")
+        elif not rows:
+            print("尚无记录")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        sys.exit("计时未完成，请检查本地文件与时间。%s" % exc)

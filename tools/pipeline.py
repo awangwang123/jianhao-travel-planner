@@ -1,17 +1,19 @@
 # -*- coding: utf-8 -*-
 """pipeline.py —— v1.2 统一制作入口（任务书④：整合制作入口+自动计时，替代每册临时写脚本）
 用法:
-  py tools/pipeline.py full <trip_data.json> <输出.html> [--visual] [--require-change] [--require-slow-walk]
+  py tools/pipeline.py full <trip_data.json> <输出.html> [--visual] [--require-change] [--require-slow-walk] [--timings-json <新文件.json>]
       全链: validate → route_map(有 map_spec 且 map:true 时出图回写数据) → gen → apply_routes(有 routes 时)
             → consistency 版式闸（不过就停，并删掉输出）→ checklist
-      自动计时（timer start/end 落 timer_records.jsonl），各环节失败即停并报环节名
+      自动计时（本次记录落 timer_records.jsonl），各环节失败即停并报环节名
       v1.20 三批（11-05 复核）：地图工具接入正式入口——改行程后同一入口重跑，地图随数据同步，
       不再允许「手动跑 route_map 把结果算作入口完成」；审计失败(孤儿时刻/出界)即停链。
   py tools/pipeline.py check <成品.html>            # 只跑 checklist
   py tools/pipeline.py validate <trip_data.json>    # 只跑数据闸
 各环节输出原文直通（失败原文可直接贴给用户）。"""
 import io
+import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -24,12 +26,40 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
 
 
-def run(step, cmd, must_fail_keywords=(), delete_on_fail=None):
-    t0 = time.time()
+def run(step, cmd, must_fail_keywords=(), delete_on_fail=None, timing=None, step_id=None):
+    t0 = time.perf_counter()
     # 子进程的管道编码与下方解码一致，不受 Windows 默认代码页影响。
     r = subprocess.run(cmd, capture_output=True, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
-    dur = time.time() - t0
+    dur = time.perf_counter() - t0
     out = (r.stdout or b"").decode("utf-8", errors="replace") + (r.stderr or b"").decode("utf-8", errors="replace")
+    if timing is not None:
+        status = "failed" if r.returncode else "ok"
+        if status == "ok" and step_id in ("change", "slow_walk") and "[SKIP]" in out:
+            status = "not_applicable"
+        rec = {"step": step_id, "label": step, "seconds": dur,
+               "status": status, "returncode": r.returncode}
+        if step_id == "map":
+            hits = [(int(h), int(n)) for h, n in re.findall(r"缓存命中 (\d+)/(\d+)", out)]
+            if hits:
+                rec["cache_hits"] = sum(h for h, _ in hits)
+                rec["cache_tiles"] = sum(n for _, n in hits)
+                rec["map_count"] = len(hits)
+            calls = re.findall(r"本图联网尝试 (\d+) 次（含重试 (\d+) 次），读完响应 (\d+) 次", out)
+            if calls:
+                for key, values in zip(("network_calls", "retries", "responses_read"), zip(*calls)):
+                    rec[key] = sum(map(int, values))
+        if step_id == "checklist":
+            m = re.search(r"结果: (\d+) 项 \| FAIL (\d+) \| WARN (\d+) \| SKIP (\d+)", out)
+            if m:
+                rec["checklist"] = dict(zip(("items", "fail", "warn", "skip"), map(int, m.groups())))
+                skips = re.findall(r"\[SKIP\] ([^|\n]+) \| ([^\n]+)", out)
+                rec["checklist"]["config_skips"] = [name.strip() for name, detail in skips
+                    if "配置声明" in detail and name.strip() in
+                    ("图像选项", "动线图出界", "导览图真底图", "配图对称律")]
+                rec["checklist"]["unverified_skip"] = max(
+                    0, rec["checklist"]["skip"] - len(rec["checklist"]["config_skips"]))
+                rec["checklist"]["skip_details"] = [name.strip() + " | " + detail for name, detail in skips]
+        timing.append(rec)
     lines = out.strip().splitlines()
     tail_lines = lines[-12:]
     # 长预算摘要可能把前面的错误挤掉。保留前八条诊断及其紧随的修正提示。
@@ -42,7 +72,7 @@ def run(step, cmd, must_fail_keywords=(), delete_on_fail=None):
                 block += "\n" + earlier[i + 1]
             diagnostics.append(block)
     tail = "\n".join(diagnostics[:8] + tail_lines) or "(无输出)"
-    print("── [%s] %s （%.0fs）" % ("OK" if r.returncode == 0 else "FAIL", step, dur))
+    print("── [%s] %s （%.3fs）" % ("OK" if r.returncode == 0 else "FAIL", step, dur))
     print(tail)
     if r.returncode != 0:
         if delete_on_fail and os.path.exists(delete_on_fail):
@@ -65,8 +95,8 @@ def gate_check():
         sys.exit(1)
 
 
-def write_summary(out_html, data, steps, checklist_out):
-    """v128（交付文档自动汇总）：full 成功后自动写交付摘要——环节耗时/成品闸结果/产物清单/今日计时。
+def write_summary(out_html, data, steps, checklist_out, wall, rows):
+    """v128（交付文档自动汇总）：full 成功后自动写交付摘要——环节耗时/成品闸结果/产物清单/本次计时。
     制作侧 TESTLOG 引用它+只补解释，不再手写长篇战果报告。"""
     lines = ["# 交付摘要（pipeline 自动生成 %s）" % time.strftime("%Y-%m-%d %H:%M:%S"), ""]
     lines.append("## 一、全链环节耗时（自动计时）")
@@ -78,13 +108,15 @@ def write_summary(out_html, data, steps, checklist_out):
             # v1.20 图像选项跳过步（配置声明）——无耗时，不计入合计
             lines.append("| %s | %s |" % (name, dur))
             continue
-        lines.append("| %s | %.0fs |" % (name, dur))
+        lines.append("| %s | %.3fs |" % (name, dur))
         total += dur
-    lines.append("| **全链合计** | **%.0fs（%.1f 分钟）** |" % (total, total / 60))
+    lines.append("| 各环节用时之和 | %.3fs |" % total)
+    lines.append("| **本次生成实际经过** | **%.3fs** |" % wall)
+    lines.append("\n实际经过含环节间开销。两行不可相加，均不含生成前的资料核查和生成后的人工验收。")
     lines.append("")
     lines.append("## 二、成品闸结果（checklist 尾部原文）")
     for ln in checklist_out.strip().splitlines():
-        if ("结果" in ln) or ("FAIL" in ln and "WARN" in ln):
+        if "结果" in ln or "[SKIP]" in ln or "[WARN]" in ln or ("FAIL" in ln and "WARN" in ln):
             lines.append("    " + ln.strip())
     lines.append("")
     lines.append("## 三、产物清单")
@@ -102,21 +134,15 @@ def write_summary(out_html, data, steps, checklist_out):
                 if os.path.isfile(fp) and not f.endswith(".json"):
                     lines.append("| %s/%s | %d |" % (sub, f, os.path.getsize(fp)))
     lines.append("")
-    lines.append("## 四、今日 timer 记录（timer_records.jsonl 当日）")
-    rec_file = os.path.join(HERE, "timer_records.jsonl")
-    today = time.strftime("%Y-%m-%d")
-    if os.path.exists(rec_file):
-        for line in io.open(rec_file, encoding="utf-8"):
-            try:
-                r = json.loads(line)
-            except Exception:
-                continue
-            if r.get("start", r.get("end", "")).startswith(today):
-                if r.get("type") == "stage":
-                    lines.append("- stage %s：%s（止于 %s）" % (r.get("stage"), r.get("human"), r.get("end")))
-                else:
-                    lines.append("- %s：%s（%s → %s，%s）" % (r.get("tag"), r.get("human"),
-                                 r.get("start"), r.get("end"), r.get("outcome", "")))
+    lines.append("## 四、本次计时记录")
+    if not rows:
+        lines.append("计时日志未能完整保存。请查看本次警告，不能作为整册耗时依据。")
+    for r in rows:
+        if r.get("type") == "stage":
+            lines.append("- stage %s　%s（止于 %s）" % (r["stage"], r["human"], r["end"]))
+        else:
+            lines.append("- %s　%s（%s → %s，%s）" % (
+                r["tag"], r["human"], r["start"], r["end"], r["outcome"]))
     lines.append("")
     lines.append("> 本摘要由 pipeline.py 自动汇总（交付文档自动汇总口径：机器数据机器出，"
                  "人只补解释）——TESTLOG 引用本文件+补人工解释（人工复核四项结论/绕行记录/口径声明），不重复上表数据。")
@@ -142,19 +168,40 @@ def main():
         print(__doc__)
         sys.exit(2)
     data, out_html = sys.argv[2], sys.argv[3]
+    import timer as timer_mod
+    timing_path = None
+    if "--timings-json" in sys.argv[4:]:
+        ix = sys.argv.index("--timings-json", 4)
+        if ix + 1 >= len(sys.argv) or sys.argv[ix + 1].startswith("--"):
+            print("--timings-json requires a path")
+            sys.exit(2)
+        timing_path = sys.argv[ix + 1]
+        # Never let instrumentation overwrite the source or product.
+        reserved = [data, out_html, out_html + ".交付摘要.md",
+                    timer_mod.LOG_FILE, timer_mod.TS_FILE, os.path.join(HERE, "timer_records.jsonl"),
+                    os.path.join(HERE, ".timer_state.json")]
+        if os.path.exists(timing_path) or any(os.path.normcase(os.path.realpath(timing_path)) == os.path.normcase(os.path.realpath(p))
+                                              for p in reserved):
+            print("--timings-json requires a fresh output path")
+            sys.exit(2)
+    timings = []
+    start_epoch = time.time()
+    gates_start = time.perf_counter()
+
+    def full_run(step_id, label, args, **kwargs):
+        return run(label, args, timing=timings, step_id=step_id, **kwargs)
+
     revision_args = ["--require-change"] if "--require-change" in sys.argv[4:] else []
     slow_args = ["--require-slow-walk"] if "--require-slow-walk" in sys.argv[4:] else []
     tag = os.path.basename(out_html).rsplit(".", 1)[0]
     rec_tag = "full:" + tag
-    import timer as timer_mod
-    timer_mod.start_timer(rec_tag)  # R2：入口自动计时——不再依赖人工预挂 start
     print("▶ 全链开工: %s → %s" % (os.path.basename(data), out_html))
     outcome = "OK"
     steps = []
     budget_tmp = tempfile.TemporaryDirectory(prefix="roadbook-budget-")
     budget_file = os.path.join(budget_tmp.name, "ledger.json")
     try:
-        _, d1 = run("① 数据闸", [PY, os.path.join(HERE, "validate_trip_data.py"), data,
+        _, d1 = full_run("validate", "① 数据闸", [PY, os.path.join(HERE, "validate_trip_data.py"), data,
                                   "--strict-budget", "--budget-out", budget_file] + revision_args + slow_args)
         steps.append(("数据闸", d1))
         # v1.20 图像选项（schema §5d）：map:false 跳过地图生成步（配置声明，非偷跑——
@@ -163,14 +210,16 @@ def main():
         import json as _j
         _io = _j.load(open(data, encoding="utf-8")).get("image_options") or {}
         if _io.get("map", True):
-            _, d2 = run("② 地图生成 route_map", [PY, os.path.join(HERE, "route_map.py"), data])
+            _, d2 = full_run("map", "② 地图生成 route_map", [PY, os.path.join(HERE, "route_map.py"), data])
             steps.append(("地图 route_map", d2))
         else:
             steps.append(("地图 route_map", "跳过（配置声明 map:false）"))
+            timings.append({"step": "map", "label": "② 地图生成 route_map",
+                            "seconds": None, "status": "config_skipped", "returncode": None})
             print("⏭ ② 地图生成跳过——image_options.map=false（配置声明）")
-        _, d3 = run("③ 渲染 gen", [PY, os.path.join(HERE, "gen_roadbook.py"), data, out_html])
+        _, d3 = full_run("render", "③ 渲染 gen", [PY, os.path.join(HERE, "gen_roadbook.py"), data, out_html])
         steps.append(("渲染 gen", d3))
-        routes_info, d4 = run("④ 旧路线注入(兼容)", [PY, os.path.join(HERE, "apply_routes.py"), data, out_html])
+        routes_info, d4 = full_run("routes", "④ 旧路线注入(兼容)", [PY, os.path.join(HERE, "apply_routes.py"), data, out_html])
         steps.append(("路线注入", d4))
         applied = "applied" in routes_info
         base = os.path.join(HERE, "..", "assets", "路书_基准骨架.html")
@@ -178,30 +227,45 @@ def main():
         _cargs = [PY, os.path.join(HERE, "consistency.py"), out_html, "--base", base]
         if not _io2.get("photo", True):
             _cargs.append("--photo-off")
-        run("④ 版式闸 consistency", _cargs, delete_on_fail=out_html)
-        _, d_budget = run("⑤ 预算对账", [PY, os.path.join(HERE, "budget_integrity.py"),
+        _, d_consistency = full_run("consistency", "④ 版式闸 consistency", _cargs, delete_on_fail=out_html)
+        steps.append(("版式闸 consistency", d_consistency))
+        _, d_budget = full_run("budget", "⑤ 预算对账", [PY, os.path.join(HERE, "budget_integrity.py"),
                                          budget_file, out_html, data], delete_on_fail=out_html)
         steps.append(("预算对账", d_budget))
-        change_out, d_change = run("⑤ 换点复核", [PY, os.path.join(HERE, "itinerary_change.py"),
+        change_out, d_change = full_run("change", "⑤ 换点复核", [PY, os.path.join(HERE, "itinerary_change.py"),
                                                    data, out_html] + revision_args, delete_on_fail=out_html)
-        steps.append(("换点复核", "跳过（未声明换点）" if "[SKIP]" in change_out else d_change))
-        slow_out, d_slow = run("⑤ 慢行核实", [PY, os.path.join(HERE, "slow_walk.py"),
+        steps.append(("换点复核（未声明换点）" if "[SKIP]" in change_out else "换点复核", d_change))
+        slow_out, d_slow = full_run("slow_walk", "⑤ 慢行核实", [PY, os.path.join(HERE, "slow_walk.py"),
                                                  data, out_html] + slow_args, delete_on_fail=out_html)
-        steps.append(("慢行核实", "跳过（未声明慢行）" if "[SKIP]" in slow_out else d_slow))
+        steps.append(("慢行核实（未声明慢行）" if "[SKIP]" in slow_out else "慢行核实", d_slow))
         vis = ["--visual"] if "--visual" in sys.argv else []
-        ck_out, d6 = run("⑥ 成品闸", [PY, os.path.join(HERE, "checklist.py"), out_html] + vis)
+        ck_out, d6 = full_run("checklist", "⑥ 成品闸", [PY, os.path.join(HERE, "checklist.py"), out_html] + vis)
         steps.append(("成品闸", d6))
-    except SystemExit:
+    except (SystemExit, Exception, KeyboardInterrupt):
         outcome = "FAILED"
-        timer_mod.end_timer(rec_tag, outcome=outcome)
         raise
     finally:
+        wall = time.perf_counter() - gates_start
         budget_tmp.cleanup()
-    human = timer_mod.end_timer(rec_tag, outcome=outcome)
-    write_summary(out_html, data, steps, ck_out)
+        try:
+            rows = timer_mod.record_run(rec_tag, start_epoch, wall, outcome, data, out_html)
+        except Exception as exc:
+            rows = []
+            print("[WARN] 计时日志未能完整保存，质量检查结果保留。%s" % exc, file=sys.stderr)
+        if timing_path:
+            try:
+                with io.open(timing_path, "x", encoding="utf-8") as fh:
+                    json.dump({"schema": 1, "outcome": outcome, "steps": timings,
+                               "gates_wall_seconds": wall}, fh, ensure_ascii=False, indent=2)
+                    fh.write("\n")
+            except (OSError, ValueError) as exc:
+                print("[WARN] 未能保存指定计时报告，当前测量不完整。%s" % exc, file=sys.stderr)
+                if outcome == "OK":
+                    sys.exit(2)
+    write_summary(out_html, data, steps, ck_out, wall, rows)
     path_report = "地图步骤已执行" if _io.get("map", True) else "地图按配置关闭"
     path_report += "，已注入旧路线" if applied else "，未注入旧路线"
-    print("⏱ 本链耗时: %s（自动计时落 timer_records.jsonl）｜路径: %s" % (human, path_report))
+    print("⏱ 本链耗时 %.3fs ｜ %s" % (wall, path_report))
 
 
 def cmd_new(args):

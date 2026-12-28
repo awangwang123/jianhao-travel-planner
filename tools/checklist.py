@@ -53,6 +53,7 @@ table-layout:fixed+桌面 col 抵消规则，双骨架同款；成品层按列�
 源起=山东三城协作版终审：机械 13 项全过但四项问题全漏——检查项必须跟上翻车形态。
 """
 import sys, re, os, hashlib, json
+from html.parser import HTMLParser
 sys.stdout.reconfigure(encoding="utf-8")
 
 # ---------- 参数 ----------
@@ -338,10 +339,38 @@ else:
     addp("价格切碎", "无")
 
 # ---------- 7b. 每日配图对称律（v3.38：每日 2 或 4 张，禁 3；v1.20：photo=off 记不适用+矛盾闸） ----------
+class _PhotoCounter(HTMLParser):
+    """统计图框和每日正文的 img，含 picture 等嵌套。地图使用 SVG image。"""
+
+    def __init__(self):
+        super().__init__()
+        self.figures = 0
+        self.sections = []
+        self.count = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "section":
+            name = dict(attrs).get("id") or ""
+            self.sections.append(bool(re.fullmatch(r"day\d+", name)))
+        elif tag == "figure":
+            self.figures += 1
+        elif tag == "img" and (self.figures or any(self.sections)):
+            self.count += 1
+
+    def handle_endtag(self, tag):
+        if tag == "section" and self.sections:
+            self.sections.pop()
+        elif tag == "figure" and self.figures:
+            self.figures -= 1
+
+
 if _mopt and not OPT_PHOTO:
-    _ph_img = len(re.findall(r"<figure[^>]*>\s*<img[^>]+data:image/", t))
+    counter = _PhotoCounter()
+    counter.feed(t)
+    counter.close()
+    _ph_img = counter.count
     if _ph_img:
-        addf("配图对称律", "配置声明照片关闭，但成品检出 %d 张照片图（figure+base64）——配置与成品矛盾，核对 image_options 与图片嵌入环节" % _ph_img)
+        addf("配图对称律", "配置声明照片关闭，但图框或每日正文仍有 %d 张图片，请核对 image_options 与图片嵌入环节" % _ph_img)
     else:
         results.append(("SKIP", "配图对称律", "不适用（配置声明：本册无每日风景照片）"))
         print("⏭ [SKIP] 配图对称律 | 不适用（配置声明：本册无每日风景照片）")
