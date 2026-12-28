@@ -46,6 +46,21 @@ class PhotoOptions(unittest.TestCase):
     def inject(self, fragment):
         return self.off.replace(self.anchor, self.anchor + fragment, 1)
 
+    @unittest.skipUnless(os.getenv("ROADBOOK_VISUAL_TEST") == "1", "需 Edge 和 Playwright")
+    def test_visual_safety(self):
+        # 同一份成品同时放入三种缺陷，检查事件分流、窄屏溢出、长页懒加载与坏图重试。
+        html = (ROOT / "preview/yunxi-3days.html").read_text(encoding="utf-8")
+        js = """if(innerWidth===390)setTimeout(()=>{throw Error('late')},950);
+        if(innerWidth===320)setTimeout(()=>{document.documentElement.style.minWidth='800px'},700);"""
+        bad = '<div style="height:19000px"></div><figure><img loading="lazy" src="data:image/png;base64,AAAA"></figure>'
+        html = html.replace("</script>", js + "</script>", 1).replace("</body>", bad + "</body>", 1)
+        (self.job / "visual #1.html").write_text(html, encoding="utf-8")
+        run = self.run_tool("checklist", "visual #1.html", "--visual")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        for expected in ("[PASS] 桌面1280视口", "[PASS] 平板768视口", "[FAIL] 手机390视口",
+                         "[FAIL] 小屏320视口", "[FAIL] 图渲染", "二次确认仍死"):
+            self.assertIn(expected, run.stdout, run.stdout[-1400:])
+
     def test_no_photos_no_markup(self):
         self.check_page(self.off, "SKIP")
 

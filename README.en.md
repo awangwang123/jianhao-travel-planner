@@ -15,14 +15,14 @@ On GitHub, open the demo file page and download `yunxi-3days.html`. Open the sav
 Download the release ZIP, `setup_pack.py` and `SHA256SUMS.txt` from the same release into a new folder. Use the packaged ZIP instead of GitHub's automatically generated source archive. In the first command, substitute the actual ZIP filename and its checksum from `SHA256SUMS.txt`.
 
 ```bash
-python3 setup_pack.py "jianhao-travel-planner_v1.21.zip" --sha256 "REPLACE_WITH_ZIP_SHA256" --work "jianhao-travel-planner"
+python3 setup_pack.py "jianhao-travel-planner_v1.22.zip" --sha256 "REPLACE_WITH_ZIP_SHA256" --work "jianhao-travel-planner"
 cd "jianhao-travel-planner"
 python3 tools/pipeline.py full fixtures/demo/demo_full.json my-demo.html
 ```
 
 Run one line at a time. On Windows, use `py -3` in place of `python3`. Stop if setup fails or the target folder already exists. If you already have a complete checkout, run only the last line from the project root.
 
-Open `my-demo.html` in a browser. The v1.21 download may use slightly different wording from the previews. The fictional three-day trip includes six illustrations and no maps. On a phone, open 目录 and choose 第 2 天 or 预算. On a desktop, use the sidebar. The main budget is CNY 2,050 for two people, excluding local transfers, pier storage and optional extras. All example prices and places are fictional. Regenerate older files to get the new mobile navigation.
+Open `my-demo.html` in a browser. The fictional three-day trip includes six illustrations and no maps. On a phone, open 目录 and choose 第 2 天 or 预算. On a desktop, use the sidebar. The main budget is CNY 2,050 for two people, excluding local transfers, pier storage and optional extras. All example prices and places are fictional. Regenerate older files to get the new mobile navigation.
 
 ## Plan a real trip
 

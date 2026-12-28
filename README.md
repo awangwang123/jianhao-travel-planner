@@ -34,6 +34,6 @@
 
 ## 版本
 
-- **v1.21**　[查看更新记录](CHANGELOG.md) · [下载稳定版](https://github.com/awangwang123/jianhao-travel-planner/releases/latest)
+- **v1.22**　[查看更新记录](CHANGELOG.md) · [下载稳定版](https://github.com/awangwang123/jianhao-travel-planner/releases/latest)
 
-[工具说明](QUICKSTART.md) · [数据填写](schema.md) · [报告问题](https://github.com/awangwang123/jianhao-travel-planner/issues) · [讨论与建议](https://github.com/awangwang123/jianhao-travel-planner/discussions) · [参与贡献](CONTRIBUTING.md) · [MIT 许可](LICENSE)
+[工具说明](QUICKSTART.md) · [制作计时](PERFORMANCE.md) · [数据填写](schema.md) · [报告问题](https://github.com/awangwang123/jianhao-travel-planner/issues) · [讨论与建议](https://github.com/awangwang123/jianhao-travel-planner/discussions) · [参与贡献](CONTRIBUTING.md) · [MIT 许可](LICENSE)

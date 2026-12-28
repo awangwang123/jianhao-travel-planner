@@ -544,15 +544,20 @@ else:
 if VISUAL:
     try:
         from playwright.sync_api import sync_playwright
+        from pathlib import Path
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="msedge", headless=True)
-            url = "file:///" + os.path.abspath(PATH).replace("\\", "/")
+            url = Path(PATH).resolve().as_uri()
+            views = []
             for w, h, tag in [(1280, 900, "桌面1280"), (768, 1024, "平板768"), (390, 844, "手机390"), (320, 568, "小屏320")]:
                 pg = browser.new_page(viewport={"width": w, "height": h})
                 errs = []
-                pg.on("pageerror", lambda e: errs.append(str(e)))
+                pg.on("pageerror", lambda e, target=errs: target.append(str(e)))
                 pg.goto(url, wait_until="domcontentloaded", timeout=30000)
-                pg.wait_for_timeout(1200)
+                views.append((pg, tag, errs))
+            # 最后一页加载后再等，每个独立视口都得到至少 1.2 秒的脚本与布局稳定时间。
+            views[-1][0].wait_for_timeout(1200)
+            for pg, tag, errs in views:
                 ov = pg.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
                 if errs or ov > 0:
                     addf(f"{tag}视口", f"JS错{len(errs)} 溢出{ov}px")
@@ -563,12 +568,16 @@ if VISUAL:
             pg = browser.new_page(viewport={"width": 1280, "height": 900})
             pg.goto(url, wait_until="domcontentloaded", timeout=30000)
             n_fig = pg.evaluate("() => document.querySelectorAll('figure img').length")
-            for _ in range(80):
-                # v1.4：滚到页底为止——固定 15 步=15000px，长页后半图没滚到=懒加载没触发误报死图（山东版 4/10 实锤 2026-10-10）
-                pg.evaluate("() => window.scrollBy(0, 1000)")
-                pg.wait_for_timeout(200)
-                if pg.evaluate("() => Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 5"):
-                    break
+            def scroll_book(delay):
+                # 屏与屏之间留重叠，避免平滑滚动反复重启；到页底才算遍历完成。
+                height = pg.evaluate("() => document.documentElement.scrollHeight")
+                for _ in range(max(80, height // 800 + 8)):
+                    pg.evaluate("() => window.scrollBy({top: 800, behavior: 'instant'})")
+                    pg.wait_for_timeout(delay)
+                    if pg.evaluate("() => Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 5"):
+                        return
+                raise RuntimeError("未滚到页底，无法确认长页图片")
+            scroll_book(70)
             pg.wait_for_timeout(800)
             dead = pg.evaluate("""() => Array.from(document.querySelectorAll('figure img')).filter(
                 im => !(im.naturalWidth > 0 && im.getBoundingClientRect().width > 50)).length""")
@@ -576,13 +585,9 @@ if VISUAL:
                 addw("图渲染", "页面 0 张 figure img（若配图对称律 PASS 则图在结构外，人工确认）")
             elif dead:
                 # v1.4 二次确认：死图可能是懒加载时序（IO 触发晚/解码慢）而非真坏——回顶再滚底重查一次，仍死才 FAIL
-                pg.evaluate("() => window.scrollTo(0, 0)")
+                pg.evaluate("() => window.scrollTo({top: 0, behavior: 'instant'})")
                 pg.wait_for_timeout(400)
-                for _ in range(80):
-                    pg.evaluate("() => window.scrollBy(0, 1000)")
-                    pg.wait_for_timeout(150)
-                    if pg.evaluate("() => Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 5"):
-                        break
+                scroll_book(150)
                 pg.wait_for_timeout(1200)
                 dead2 = pg.evaluate("""() => Array.from(document.querySelectorAll('figure img')).filter(
                     im => !(im.naturalWidth > 0 && im.getBoundingClientRect().width > 50)).length""")
