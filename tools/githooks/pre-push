@@ -1,13 +1,139 @@
-#!/bin/bash
-# pre-push 白名单闸门（2026-10-13 立，案源：v1.11 三 zip 裹挟上 main——人手 add -A 必被此关拦截）
-# 启用：git config core.hooksPath tools/githooks
-ALLOW='^(SKILL\.md|README\.md|CHANGELOG\.md|TUTORIAL\.md|LICENSE|HISTORY\.md|\.github/|assets/|preview/|tools/(checklist|consistency|desource)\.py|tools/githooks/)$'
-files=$(git diff --name-only origin/main...HEAD 2>/dev/null)
-bad=$(echo "$files" | grep -vE "$ALLOW" | grep -v '^$')
-if [ -n "$bad" ]; then
-  echo '❌ pre-push 闸门：以下文件不在交付白名单，push 已拦截：' >&2
-  echo "$bad" >&2
-  echo '（若是合法新增，先更新 tools/githooks/pre-push 的 ALLOW 与 GIT.md 白名单，再 push）' >&2
-  exit 1
-fi
-exit 0
+#!/bin/sh
+# 可选的发布文件清单核对。启用后，每个要推送的提交或标签须与当前发布清单一致。
+# 仅检查 Git 对象，不运行待推送版本里的代码，不读取未提交的本地文件。
+set -eu
+check_tree() {
+  if command -v py >/dev/null 2>&1; then set -- py -3 -B - "$1"
+  elif command -v python3 >/dev/null 2>&1; then set -- python3 -B - "$1"
+  else set -- python -B - "$1"; fi
+  "$@" <<'PYTHON'
+import subprocess, sys
+allowed = set('''.github/ISSUE_TEMPLATE/bug-report.md
+.github/ISSUE_TEMPLATE/city-wish.md
+.github/workflows/ci.yml
+.gitignore
+CHANGELOG.md
+CONTRIBUTING.md
+HISTORY.md
+LICENSE
+PERFORMANCE.md
+QUICKSTART.md
+README.en.md
+README.md
+SKILL.md
+TEMPLATE.md
+TUTORIAL.md
+assets/basemap_tool.py
+assets/skeleton_pin.json
+assets/情报卡_基准骨架.html
+assets/机位话术语料库.md
+assets/路书_基准骨架.css
+assets/路书_基准骨架.html
+fixtures/demo/demo_full.json
+fixtures/good_full.json
+fixtures/make_demo_book.py
+fixtures/make_synth_books.py
+fixtures/revision_regression.json
+fixtures/synth/__e_e1v.json
+fixtures/synth/__e_e4b.json
+fixtures/synth/__f4.json
+fixtures/synth/__f5.json
+fixtures/synth/_e_e1.html
+fixtures/synth/_e_e1.json
+fixtures/synth/_e_e2.html
+fixtures/synth/_e_e2.json
+fixtures/synth/_e_e2c.html
+fixtures/synth/_e_e2c.json
+fixtures/synth/_e_e3.html
+fixtures/synth/_e_e3.json
+fixtures/synth/_e_e4.html
+fixtures/synth/_e_e4.json
+fixtures/synth/_e_e4b.html
+fixtures/synth/_e_e4b.json
+fixtures/synth/_e_f2.html
+fixtures/synth/_e_f2.json
+fixtures/synth/_e_f3.html
+fixtures/synth/_e_f3.json
+fixtures/synth/_f1.json
+fixtures/synth/book10.html
+fixtures/synth/book10.json
+fixtures/synth/book3.html
+fixtures/synth/book3.json
+fixtures/synth/book8.html
+fixtures/synth/book8.json
+fixtures/synth_abroad_sample.json
+preview/demo-desktop.png
+preview/demo-mobile.png
+preview/douyin.jpg
+preview/egypt_outbound.jpg
+preview/form.jpg
+preview/hero.jpg
+preview/roadbook.jpg
+preview/yunxi-3days.html
+preview/yunxi-cover.png
+schema.md
+sources_playbook.md
+template_trip_data.json
+tools/apply_routes.py
+tools/benchmark_fixture.py
+tools/benchmark_pipeline.py
+tools/budget_integrity.py
+tools/checklist.py
+tools/consistency.py
+tools/desource.py
+tools/env_check.py
+tools/fact.py
+tools/fetch_images.py
+tools/gen_roadbook.py
+tools/gen_route_svg.py
+tools/githooks/pre-push
+tools/imgcheck.py
+tools/itinerary_change.py
+tools/map_preflight.py
+tools/mapcheck.py
+tools/pipeline.py
+tools/prep_fetch.py
+tools/pricing.py
+tools/route_map.py
+tools/setup_pack.py
+tools/slow_walk.py
+tools/svg_bounds.py
+tools/test_abroad.py
+tools/test_abroad_semantics.py
+tools/test_basemap_quality.py
+tools/test_benchmark_pipeline.py
+tools/test_budget_integrity.py
+tools/test_first_run.py
+tools/test_itinerary_change.py
+tools/test_map_cache.py
+tools/test_map_preflight.py
+tools/test_outline_budget.py
+tools/test_perf_intervals.py
+tools/test_perf_timing_integrity.py
+tools/test_photo_options.py
+tools/test_pipeline_timing.py
+tools/test_route_semantics.py
+tools/test_slow_walk.py
+tools/test_synth_regression.py
+tools/test_workflow_perf.py
+tools/timer.py
+tools/validate_trip_data.py
+tools/workflow_perf.py'''.splitlines())
+tree = subprocess.check_output(["git", "ls-tree", "-r", "-z", sys.argv[1] + "^{tree}"])
+paths = set()
+for row in tree.rstrip(b"\0").split(b"\0"):
+    header, raw = row.split(b"\t", 1)
+    if not header.startswith((b"100644 blob ", b"100755 blob ")):
+        sys.exit("Unexpected file type in release tree")
+    paths.add(raw.decode("utf-8"))
+if paths != allowed:
+    print("Unexpected:", sorted(paths - allowed), file=sys.stderr)
+    print("Missing:", sorted(allowed - paths), file=sys.stderr)
+    sys.exit(1)
+PYTHON
+}
+while read -r local_ref local_oid remote_ref remote_oid; do
+  case "$local_oid" in
+    *[!0]*) check_tree "$local_oid" ;;
+  esac
+done
