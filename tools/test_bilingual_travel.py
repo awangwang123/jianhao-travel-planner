@@ -56,7 +56,7 @@ class Travel(unittest.TestCase):
         p = command("pipeline", "full", ROOT / "fixtures/demo/demo_en.json", self.book)
         self.assertEqual(p.returncode, 0, p.stdout[-1000:])
         page = self.book.read_text(encoding="utf8")
-        for text in ("Itinerary", "Budget", "Willow Quay", "柳湾镇", ">580~580<", ">290~290<",
+        for text in ("Itinerary", "Budget", "Willow Quay", "柳湾镇", ">580<", ">290<", "Lodging 260 CNY",
                      "image-options: map=off photo=off", "Demo data"):
             self.assertIn(text, page, text)
         self.book.write_text(page.replace("hospital emergency department", "information desk")

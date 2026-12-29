@@ -26,7 +26,8 @@ def expense_mult(e, pax_all):
 
 
 def format_budget_range(lo, hi):
-    """Same visible format for the generator and the ledger-to-HTML check."""
+    """按金额显示精度比较端点。固定金额只写一次，区间保留两端。"""
     def money(n):
         return ("%.2f" % n).rstrip("0").rstrip(".")
-    return "%s~%s" % (money(lo), money(hi))
+    lower, upper = money(lo), money(hi)
+    return lower if lower == upper else "%s~%s" % (lower, upper)

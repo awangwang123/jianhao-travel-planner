@@ -13,7 +13,7 @@ import json, sys, io, os, re
 from datetime import date, datetime, time, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pricing import expense_mult  # 计费口径唯一正本（Codex 五轮复核）
+from pricing import expense_mult, format_budget_range  # 计费口径唯一正本（Codex 五轮复核）
 
 if __name__ == "__main__" and hasattr(sys.stdout, "buffer"):
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
@@ -1528,9 +1528,9 @@ def budget_calc(data, v):
 def print_budget(s):
     print("")
     print("=== 预算试算（唯一计算源=expenses 费用明细账，折 %s）===" % s["quote"])
-    print("已付: %s ~ %s" % tuple(s["paid"]))
-    print("待付: %s ~ %s" % tuple(s["due"]))
-    print("合计（主选+已核/估算）: %s ~ %s" % tuple(s["total"]))
+    print("已付:", format_budget_range(*s["paid"]))
+    print("待付:", format_budget_range(*s["due"]))
+    print("合计（主选+已核/估算）:", format_budget_range(*s["total"]))
     if s["pending_items"]:
         print("⚠ 预算完整度——以下待核项未计入合计:")
         for p in s["pending_items"]:

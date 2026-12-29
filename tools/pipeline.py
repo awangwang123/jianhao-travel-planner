@@ -318,6 +318,7 @@ def cmd_outline(args):
     import re
     import json as _json
     data = _json.load(io.open(args.data, encoding="utf-8"))
+    from pricing import format_budget_range
     from validate_trip_data import V, budget_calc, check_budget_qty_semantics, check_connections
     from fact import resolve_slot_t, fact_display
     v = V()
@@ -358,8 +359,8 @@ def cmd_outline(args):
         print("无法给出费用合计：请确认人数与费用明细/汇率。")
         sys.exit(1)
     lo, hi = budget["total"]
-    print("合计: %.0f ~ %.0f %s（%d 人）｜人均 %.0f ~ %.0f"
-          % (lo, hi, budget["quote"], n, lo / n, hi / n))
+    print("合计: %s %s（%d 人）｜人均 %s"
+          % (format_budget_range(lo, hi), budget["quote"], n, format_budget_range(lo / n, hi / n)))
     if budget["pending_items"]:
         warns.append("%d 项费用待核，未计入合计" % len(budget["pending_items"]))
     print("========== 预警 ==========")

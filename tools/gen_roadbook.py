@@ -529,8 +529,8 @@ def r_cost(data):
         # 金额列显示折算后小计；需要时附原币种、数量及税率，避免把原单价放在目标币种列。
         qty = e.get("qty", 1)
         scope_mult = expense_mult(e, pax_all)
-        base_amt = "%.0f" % lo if lo == hi else "%.0f~%.0f" % (lo, hi)
-        amt_s = "%.0f" % lo_c if lo_c == hi_c else "%.0f~%.0f" % (lo_c, hi_c)
+        base_amt = format_budget_range(lo, hi)
+        amt_s = format_budget_range(lo_c, hi_c)
         if qty != 1 or scope_mult != 1 or rate != 1 or e.get("price_mode") == "净价+税":
             factors = [base_amt + " " + cur]
             if qty != 1:
@@ -547,12 +547,13 @@ def r_cost(data):
     th = word('<tr><th>项</th><th style="white-space:normal">估算（%s）</th><th style="white-space:normal">说明/来源</th></tr>', '<tr><th>Item</th><th style="white-space:normal">Estimate (%s)</th><th style="white-space:normal">Notes / source</th></tr>') % target
     trs = "".join("<tr><td>%s</td><td>%s</td><td style='font-size:.85rem'>%s</td></tr>" % (esc(r[1]), esc(r[2]), esc(r[3])) for r in lines)
     big_cat = max(cat_sum, key=cat_sum.get) if cat_sum else "—"
-    big_item = "%s %.0f %s" % (big_cat, cat_sum[big_cat], "元" if target == "CNY" else target) if cat_sum else "—"
-    if english and cat_sum:
-        shown = terms.get(big_cat, big_cat)
-        if re.search(r"[\u4e00-\u9fff]", shown):
+    big_item = "—"
+    if cat_sum:
+        shown = terms.get(big_cat, big_cat) if english else big_cat
+        if english and re.search(r"[\u4e00-\u9fff]", shown):
             shown = "Other"
-        big_item = "%s %s %s" % (shown, format_budget_range(cat_sum[big_cat], cat_high[big_cat]), target)
+        unit = word("元", "CNY") if target == "CNY" else target
+        big_item = "%s %s %s" % (shown, format_budget_range(cat_sum[big_cat], cat_high[big_cat]), unit)
     pend_lines = ""
     if pend_items:
         rows = "".join(word('<li>%s（金额待核）</li>', '<li>%s (price pending)</li>') % esc(e.get("label", "?"))
@@ -567,8 +568,6 @@ def r_cost(data):
             amount = word('金额待核', 'Price pending')
         else:
             amount = format_budget_range(lo, hi)
-            if lo == hi:
-                amount = amount.split("~", 1)[0]
             amount += " " + e.get("currency", "") + word('（计费口径：', ' (') + terms.get(e.get("unit"), e.get("unit", "")) + word('）', ')')
             if status == "estimated":
                 amount += word(' · 估算', ' · estimate')
@@ -577,8 +576,8 @@ def r_cost(data):
         opt_lines.append(word('<li>%s：%s</li>', '<li>%s: %s</li>') % (esc(e.get("label", "?")), esc(amount)))
     optional_html = (word('<p><b>备选／可选费用</b>（原币单价，不计入主案）</p><ul>%s</ul>', '<p><b>Optional extras</b> (unit price in original currency, excluded from total)</p><ul>%s</ul>') % "".join(opt_lines)
                      if opt_lines else "")
-    n_pax = m["pax"]["adults"] + m["pax"].get("children", 0)
-    per = word('（人均同额）', ' (solo)') if n_pax == 1 else word('（%d 人分摊）', ' (%d travellers)') % n_pax
+    per_person = format_budget_range(total_lo / max(pax_all, 1), total_hi / max(pax_all, 1))
+    per = word('（人均同额）', ' (solo)') if pax_all == 1 else word('（%d 人分摊）', ' (%d travellers)') % pax_all
     fx_note = "" if fx else word('；全程 CNY 按 1:1 计（无外币支出，fx 表省略）', ' (all prices in CNY)')
     # 仅在主案实际折算用了备用报价时署名。链接固定，不插入接口返回的 HTML。
     if used_allratestoday:
@@ -589,7 +588,7 @@ def r_cost(data):
         word('<p class="lead">仅合计明细账中已核实或已估算的主选费用，不等于整趟开销。待核与备选费用另列，不进主案；独自出行时合计即人均%s。</p>', '<p class="lead">The main total covers verified and estimated items only. Pending and optional costs are separate%s.</p>') % fx_note,
         '<div class="stats" style="display:flex;flex-wrap:wrap;gap:8px">',
         word('  <div class="stat"><div class="n">%s</div><div class="l">合计 %s%s</div></div>', '  <div class="stat"><div class="n">%s</div><div class="l">Total %s%s</div></div>') % (format_budget_range(total_lo, total_hi), target, per),
-        word('  <div class="stat"><div class="n">%.0f~%.0f</div><div class="l">人均 %s</div></div>', '  <div class="stat"><div class="n">%.0f~%.0f</div><div class="l">Per person %s</div></div>') % (total_lo / max(pax_all, 1), total_hi / max(pax_all, 1), target),
+        word('  <div class="stat"><div class="n">%s</div><div class="l">人均 %s</div></div>', '  <div class="stat"><div class="n">%s</div><div class="l">Per person %s</div></div>') % (per_person, target),
         word('  <div class="stat"><div class="n">%s</div><div class="l">大头项</div></div>', '  <div class="stat"><div class="n">%s</div><div class="l">Largest cost</div></div>') % big_item,
         "</div>",
         (pend_lines if pend_lines else ""),

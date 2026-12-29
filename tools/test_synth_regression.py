@@ -195,7 +195,10 @@ def rerender(book, tag):
     return rc == 0, (io.open(hp, encoding="utf-8").read() if rc == 0 else "")
 
 def total_of(html):
-    m = re.search(r'<div class="n">([\d.]+)~[\d.]+</div>', html)
+    cost = re.search(r'<section id="cost">(.*?)</section>', html, re.S)
+    if not cost:
+        return None
+    m = re.search(r'<div class="n">([\d.]+)(?:~[\d.]+)?</div>', cost[1])
     return float(m.group(1)) if m else None
 
 

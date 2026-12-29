@@ -56,8 +56,8 @@ class FirstRunTest(unittest.TestCase):
             self.assertNotIn("联网实查", html)
             # 每人两段高铁、各一次门票，两晚一间房，另计餐费与保险。
             total = (156 * 2 + 128 + 60) * 2 + 280 * 2 + 490
-            self.assertIn(f">{total}~{total}</div>", html)
-            self.assertIn(f">{total // 2}~{total // 2}</div>", html)
+            self.assertIn(f">{total}</div>", html)
+            self.assertIn(f">{total // 2}</div>", html)
             doc = json.loads((work / "fixtures/demo/demo_full.json").read_text(encoding="utf-8"))
             doc["meta"]["pax"]["children"] = 1
             doc["meta"].pop("demo", None)

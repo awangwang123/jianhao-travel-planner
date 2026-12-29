@@ -39,7 +39,7 @@ def test():
     for d, total, n in [(data, 6330, 3), (one, 2330, 1)]:
         out = run(d)
         assert out.returncode == 0, out.stderr
-        assert f"合计: {total} ~ {total} JPY（{n} 人）｜人均 {total//n} ~ {total//n}" in out.stdout
+        assert f"合计: {total} JPY（{n} 人）｜人均 {total//n}" in out.stdout.splitlines()
         assert "1 项费用待核" in out.stdout
         assert f"门票 {total} JPY" in r_cost(d)
     no_rate = copy.deepcopy(data)
