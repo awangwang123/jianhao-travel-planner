@@ -134,7 +134,9 @@ bad_meals = []
 for d in days:
     m = re.search(r'<section id="' + d + r'".*?</section>', t, re.S)
     txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(0)))
-    lack = [x for x in ("早餐", "午餐", "晚餐") if x not in txt]
+    # v1.20-en：英文餐词等价（english-edition）——Breakfast/Lunch/Dinner 与中文餐段词同口径判定
+    lack = [x for x in ("早餐", "午餐", "晚餐")
+            if x not in txt and not re.search({"早餐": "breakfast", "午餐": "lunch", "晚餐": "(?:dinner|supper)"}[x], txt, re.I)]
     if lack:
         bad_meals.append(f"{d}缺{'+'.join(lack)}")
 if bad_meals:
@@ -165,9 +167,11 @@ for d in days:
             times.append(int(tm.group(1)) * 60 + int(tm.group(2)) + (1440 if tm.group(3) else 0))
         body_txt = re.sub(r"<[^>]+>", " ", chunk)
         head = re.sub(r"\s+", " ", body_txt)[:18]  # v1.16 同步作者版 v1.10：窗口 40→18 字——餐段特征=紧跟时刻；40 字窗口把顺带提及（如「明后两天早餐时间」）误判成第二顿早餐（实战回归实证）。收紧代价：餐词靠后的合法餐行可能漏判（漏判比误伤温和）
-        for kw in ("早餐", "午餐", "晚餐"):
-            if kw in head:
-                meal_seq.append(kw)
+        # v1.20-en：英文餐词等价判定（english-edition）——Breakfast/Lunch/Dinner 与中文餐段词同口径
+        for kw in ("早餐", "午餐", "晚餐", "breakfast", "lunch", "dinner", "supper"):
+            hit = kw in head if kw[0] in "早午晚" else (kw in head.lower())
+            if hit:
+                meal_seq.append(kw if kw[0] in "早午晚" else {"breakfast": "早餐", "lunch": "午餐", "dinner": "晚餐", "supper": "晚餐"}[kw])
                 break
     tl_total += len(times)
     if times != sorted(times):
@@ -446,26 +450,29 @@ def _sec_txt(sid):
 # （长沙「雅致/欢致」不在表内被误判缺店名，内容真有=检查器病被误当内容缺失，制作侧被迫补「连锁」凑闸
 # =诱导改文案）。真实店名几乎必然带业态后缀，后缀判定不诱导补词；泛词误报由人工复核兜底（7g 定位）。
 stay_words = ["酒店", "饭店", "宾馆", "民宿", "客栈", "青旅", "公寓", "度假村", "山庄", "旅馆", "招待所", "搜「", "连锁"]
+# v1.20-en：英文业态词与货币符号等价判定（english-edition）——Hotel/Guesthouse 等后缀与「酒店」同口径
+stay_words_en = ["hotel", "hostel", "guesthouse", "inn", "bnb", "lodge", "resort", "apartment"]
 checks_7g = []
 st = _sec_txt("stay")
 if st is not None:
-    has_brand = any(w in st for w in stay_words)
-    has_price = ("元" in st or "¥" in st)
+    st_l = st.lower()
+    has_brand = any(w in st for w in stay_words) or any(w in st_l for w in stay_words_en)
+    has_price = ("元" in st or "¥" in st or "CNY" in st.upper() or "$" in st or "rate" in st_l)
     if not (has_brand and has_price):
-        checks_7g.append(("住宿无具体落脚点", "缺店名（含业态后缀如「XX酒店/民宿」）或搜索关键词或价格区间——只给片区=老毛病（v3.45 必答①店名）"))
+        checks_7g.append(("住宿无具体落脚点", "缺店名（含业态后缀如「XX酒店/民宿」或 Hotel/Hostel）或搜索关键词或价格区间——只给片区=老毛病（v3.45 必答①店名）"))
 et = _sec_txt("eat")
 if et is not None:
-    if "升级体验" not in et:
+    if "升级体验" not in et and "premium experience" not in et.lower() and "worth splurging" not in et.lower():
         checks_7g.append(("美食缺升级体验子表", "v3.55 必答：丰俭由人+体现细节（1-3 家，四项标准 ≥3 才收，无合格如实写无）"))
     # v3.57 自用版脱敏制后，成稿不再带博主名——信源痕迹查 md 事实源，此处降为 WARN 提醒
     if not any(w in et for w in ["探店实锤", "单搜记录", "博主"]):
         results.append(("WARN", "美食信源", "成稿无信源痕迹=脱敏正常；人工确认 md 事实源有单搜记录"))
         print("🟡 [WARN] 美食信源 | 成稿无信源痕迹=脱敏正常；人工确认 md 事实源有单搜记录")
 tt = _sec_txt("tips")
-if tt is not None and "雨天" not in tt:
+if tt is not None and "雨天" not in tt and "rain" not in tt.lower():
     checks_7g.append(("提示无雨天方案", "v3.29⑥：「雨天方案」是正选之一不是备用"))
 ct = _sec_txt("cost")
-if ct is not None and "隐藏成本" not in ct:
+if ct is not None and "隐藏成本" not in ct and "hidden cost" not in ct.lower():
     checks_7g.append(("预算缺隐藏成本行", "核心铁律 7：过路/停车/服务费/小费必须留行"))
 so = _sec_txt("sos")
 if so is not None and not any(w in so for w in ["医院", "120", "急诊", "医疗"]):
@@ -474,7 +481,7 @@ ov = _sec_txt("overview")
 if ov is not None:
     if not any(w in ov for w in ["℃", "°C"]):
         checks_7g.append(("总览无天气格", "天气定节奏铁律：℃ 数据必须显性"))
-    if not any(w in ov for w in ["必办", "提前办", "出发前"]):
+    if not any(w in ov for w in ["必办", "提前办", "出发前"]) and not any(w in ov.lower() for w in ["must-do", "before departure", "advance booking"]):
         checks_7g.append(("总览无⚠️必办清单", "出发前动作必须显性（倒计时口径）"))
 if checks_7g:
     addf("必答抽查", "；".join(f"{n}（{d.split('——')[0]}）" for n, d in checks_7g) + " —— 对照 v3.43-45 必答清单逐块修")
@@ -486,29 +493,53 @@ mor = []
 # ① eyebrow 措辞白名单（v3.57 正本集 ∪ 老成品历史口径——新口径优先，老口径放行老成品）
 EB_WHITELIST = {"总览", "路程", "备选 · 想多玩这样加", "门票 · 预约", "真实场景 · 提前知道", "住宿", "预算", "应急",
                 "照着吃就行", "回来带点啥", "特产 · 带一份回家", "提示", "总览 · 行程速览", "路程 · 交通串联",
-                "每段开多久", "进门花多少", "心里有数", "可选 · 更从容", "温馨提示"}
-for eb in re.findall(r'class="eyebrow">([^<]*)<', t):
+                "每段开多久", "进门花多少", "心里有数", "可选 · 更从容", "温馨提示", "出发前", "出发清单", "Trip costs"}
+# v1.20-en：英文等价 eyebrow 集（english-edition）——同一结构的英文措辞放行
+EB_WHITELIST |= {"Overview · At a glance", "Know your numbers", "Intercity leg", "Tickets & booking",
+                 "Optional · if you have energy", "Where you sleep", "Eat exactly like this",
+                 "Emergency", "Souvenirs · bring one home", "What to eat", "What to pack",
+                 "Budget (main-plan scope)", "Route · transport links", "Tips",
+                 "Apps & setup · do this at home"}
+for eb in re.findall(r'class="eyebrow"[^>]*>([^<]*)<', t):
     eb = eb.strip()
     if eb and eb not in EB_WHITELIST:
         mor.append((f"eyebrow 自创「{eb[:20]}」", "v3.57 正本=武汉式主题词·补充语（正本集见 checklist 源码 EB_WHITELIST），自创措辞=执行偏差"))
 # ② 冷知识卡逐日（v3.58 固定件：实战定规「以后的路书都要保留」）
 day_secs = re.findall(r'<section id="day\d+">.*?</section>', t, re.S)
-no_kn = [i + 1 for i, d in enumerate(day_secs) if "你知道吗" not in d]
+no_kn = [i + 1 for i, d in enumerate(day_secs) if "你知道吗" not in d and "Did you know" not in d]
 if day_secs and no_kn:
     mor.append((f"冷知识卡缺 {no_kn}", "v3.58 固定件：每日「💡你知道吗：」一条（放 Plan B 后），真·冷知识禁编造"))
 # ③ 机位三条全覆盖（v3.59：位置+时段+拍法）
-no_jw = [i + 1 for i, d in enumerate(day_secs) if "📷 位置：" not in d]
+no_jw = [i + 1 for i, d in enumerate(day_secs) if "📷 位置：" not in d and "📷 Spot:" not in d]
 if day_secs and no_jw:
     mor.append((f"机位信息缺 {no_jw}", "v3.59 机位标准：每日至少 1 处「📷 位置：…｜时段：…｜拍法：…」三条全灰字"))
+for no, body in enumerate(day_secs, 1):
+    if re.search(r"(?:\|\s*Time:\s*\|\s*Shot:|｜时段：\s*｜拍法：)", body):
+        mor.append(("第%d天机位时刻空白" % no, "检查机位的 slot_ref 与行程时刻"))
+if '<!-- lang: en -->' in t or re.search(r'<html[^>]*\blang=["\']en(?:-[\w-]+)?["\']', t, re.I):
+    if not re.search(r'<html[^>]*\blang=["\']en(?:-[\w-]+)?["\']', t, re.I):
+        mor.append(("英文页面语言错误", "请从 meta.lang=en 重新生成"))
+    for key, label in (("overview","Overview"),("drive","Route"),("cost","Budget"),("eat","Food")):
+        if not re.search(r'<a\b[^>]*href="#'+key+r'"[^>]*>\s*'+label+r'\s*</a>', t):
+            mor.append(("英文目录缺少 "+label, "不要拼入旧版中文导航"))
+    cost = _sec_txt("cost") or ""
+    if not all(x in cost for x in ("Budget", "Total ", "Per person ", "Largest cost", "Estimate (", "Notes / source")):
+        mor.append(("英文预算标签缺失", "按英文模式从费用表重建总额、人均及表头"))
+    if re.search(r"(?:>目录<|>阅读工具<|>回到顶部<|>🖨 打印<)", t.split("<main", 1)[0]):
+        mor.append(("英文导航残留中文", "请核对手机菜单及工具文字"))
 # ④ 参数速查卡（v3.59③：机位日汇总废止后并入 tips）
-if tt is not None and "拍摄参数速查卡" not in tt:
+if tt is not None and "拍摄参数速查卡" not in tt and "camera settings" not in tt.lower():
     mor.append(("tips 缺拍摄参数速查卡", "v3.59③：特殊场景参数（夜景/日落/一人行自拍分 iPhone 安卓）归 tips 速查卡"))
 # ⑤ nav 日链接格式（v3.27 导航族：第 N 天 · 主题）
-bad_nav = [h for h in re.findall(r'<a href="#day\d+"[^>]*>([^<]*)</a>', t) if not re.match(r"第 \d+ 天 · ", h.strip())]
+bad_nav = [h for h in re.findall(r'<a href="#day\d+"[^>]*>([^<]*)</a>', t)
+           if not (re.match(r"第 \d+ 天 · ", h.strip()) or re.match(r"Day \d+ · ", h.strip()))]
 if bad_nav:
     mor.append((f"nav 格式违规 {len(bad_nav)} 处", f"v3.27 导航族=「第 N 天 · 主题」两字短名式；实测样本: {bad_nav[:2]}（D1 代号=偷懒替换骨架占位符案）"))
 # ⑥ eat 表头备选列（每餐 2 家，09-25 打回「只给 1 家=偏少」）
-if et is not None and "备选" not in et:
+food_section = re.search(r'<section id="eat"[^>]*>(.*?)</section>', t, re.S)
+food_heads = re.findall(r'<th\b[^>]*>(.*?)</th>', food_section[1], re.S|re.I) if food_section else []
+if et is not None and not any(re.search(r"备选|\b(?:Fallback|Backup|Alternative)\b", re.sub(r"<[^>]+>", "", cell), re.I)
+                              for cell in food_heads):
     mor.append(("美食表无备选列", "每餐主推+备选 ≥2 家（09-25 打回单店案）"))
 # ⑦ figcaption（示意）双写
 if re.search(r"（示意）[^<]*（示意）", t):
@@ -557,12 +588,57 @@ if VISUAL:
                 views.append((pg, tag, errs))
             # 最后一页加载后再等，每个独立视口都得到至少 1.2 秒的脚本与布局稳定时间。
             views[-1][0].wait_for_timeout(1200)
+            inspect_layout = r"""async () => {
+  await document.fonts.ready;
+  const issues = [];
+  const shown = e => e.getClientRects().length && getComputedStyle(e).visibility !== "hidden";
+  for (const th of document.querySelectorAll("th, .field-key, .field-value")) {
+    if (!shown(th)) continue;
+    const r = th.getBoundingClientRect();
+    const table = th.closest('table').getBoundingClientRect();
+    if (th.scrollWidth > th.clientWidth + 1 || th.scrollHeight > th.clientHeight + 1 ||
+        r.left < table.left - 1 || r.right > table.right + 1)
+      issues.push("表头越界 " + th.textContent.trim().slice(0,32));
+    if (th.classList.contains("field-value")) continue;
+    const range = document.createRange();
+    range.selectNodeContents(th);
+    if (Array.from(range.getClientRects()).some(box =>
+        box.width && (box.right>r.right+1 || box.left<r.left-1 || box.bottom>r.bottom+1 || box.top<r.top-1)))
+      issues.push("表头截断 " + th.textContent.trim().slice(0,32));
+  }
+  for (const [i,svg] of [...document.querySelectorAll("svg.zoomable")].entries()) {
+    if (!shown(svg)) continue;
+    const v=svg.getBoundingClientRect(), seen=[];
+    for (const label of svg.querySelectorAll("text")) {
+      const name = label.textContent.trim();
+      if (!name || !shown(label)) continue;
+      const a=label.getBoundingClientRect(), prefix="地图 "+(i+1)+" ";
+      if (a.left<v.left-.5 || a.top<v.top-.5 || a.right>v.right+.5 || a.bottom>v.bottom+.5)
+        issues.push(prefix+"文字越界 "+name);
+      for (const [b,title] of seen) {
+        if (Math.min(a.right,b.right)-Math.max(a.left,b.left)>.2 &&
+            Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>.2)
+          issues.push(prefix+"文字重叠 "+title+" / "+name);
+      }
+      seen.push([a,name]);
+    }
+  }
+  if (innerWidth<=900) {
+    for (const el of document.querySelectorAll(".toolbar,.backtop")) {
+      if (shown(el) && getComputedStyle(el).position==="fixed")
+        issues.push("手机阅读时工具悬浮遮挡 "+el.className);
+    }
+  }
+  return [...new Set(issues)].slice(0,6);
+}
+"""
             for pg, tag, errs in views:
                 ov = pg.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
-                if errs or ov > 0:
-                    addf(f"{tag}视口", f"JS错{len(errs)} 溢出{ov}px")
+                problems = pg.evaluate(inspect_layout)
+                if errs or ov > 0 or problems:
+                    addf(f"{tag}视口", f"JS错{len(errs)} 溢出{ov}px " + "，".join(problems))
                 else:
-                    addp(f"{tag}视口", "0 错 0 溢出")
+                    addp(f"{tag}视口", "0 错 0 溢出，表头、导览图文字、阅读工具检查通过")
                 pg.close()
             # 图渲染（先滚动触发懒加载再查——不滚动=假 FAIL 教训 2026-10-07）
             pg = browser.new_page(viewport={"width": 1280, "height": 900})

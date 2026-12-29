@@ -20,6 +20,8 @@
 
 > 请用见好旅行路书规划一次南昌三日游。我和朋友两人从武汉出发，【出发日期】去，【返回日期】回。每人预算 1,500 元，含往返高铁和两晚住宿。想逛老街、吃赣菜、看江景，上午九点半以后开始逛。请标出需要预约的地方、最赶的一段和雨天备选。查不到的票价请标为未核实，有估算依据再单列说明。要导览图，不要每日照片，最后给我一份手机能离线打开的 HTML 路书。
 
+想给外国朋友用？在需求里加一句「请生成英文路书，地名中英对照」。手机上的字号、打印和回到顶部都在「目录」里。
+
 ## 出发前，翻这三处
 
 | 先问自己 | 在路书里看什么 |
@@ -34,6 +36,6 @@
 
 ## 版本
 
-- **v1.22**　[查看更新记录](CHANGELOG.md) · [下载稳定版](https://github.com/awangwang123/jianhao-travel-planner/releases/latest)
+- **v1.23**　[查看更新记录](CHANGELOG.md) · [下载稳定版](https://github.com/awangwang123/jianhao-travel-planner/releases/latest)
 
 [工具说明](QUICKSTART.md) · [制作计时](PERFORMANCE.md) · [数据填写](schema.md) · [报告问题](https://github.com/awangwang123/jianhao-travel-planner/issues) · [讨论与建议](https://github.com/awangwang123/jianhao-travel-planner/discussions) · [参与贡献](CONTRIBUTING.md) · [MIT 许可](LICENSE)

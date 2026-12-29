@@ -130,6 +130,8 @@ def compile_walk(data, required=False):
                    and not (e.get("inclusion") or {}).get("included_in") for e in data.get("expenses", [])):
                 raise ValueError(f"{sid}：已取消景点仍计入主案门票，先调整账本")
         rows[sid] = {**item, "day": day_number}
+        if (data.get("meta") or {}).get("lang") == "en":
+            rows[sid]["lang"] = "en"
     missing = sorted(set(by_slot) - set(rows))
     if missing:
         raise ValueError("这些交通／景点时段还缺慢行核实：" + "、".join(missing)[:180])
@@ -154,8 +156,52 @@ def fallback_for(role, status):
     return FALLBACK[role]
 
 
+EN_ROLES = {"outbound": "Getting there", "visit": "Visit or change of location",
+            "transfer": "Transfer", "return": "Return"}
+EN_LABEL = {"verified": "Checked earlier. Confirm on site.",
+            "pending": "Unverified. Wait for confirmation.",
+            "cancelled": "Cancelled. Skip this leg."}
+EN_HELP = {
+    "outbound": "Stay at your accommodation until the route is confirmed.",
+    "visit": "If unsure, skip this stop. Stay at the last confirmed rest point and ask staff for help getting back.",
+    "transfer": "If unsure, stay at the last confirmed rest point and ask staff for help before walking on.",
+    "return": "If unsure, wait at the last confirmed rest point. Ask staff to check the pickup point and the route.",
+}
+
+
+def _en_status(leg):
+    role, status = leg["role"], leg["status"]
+    if status != "cancelled":
+        help_text = EN_HELP[role]
+    elif role == "outbound":
+        help_text = "Stay at your accommodation."
+    else:
+        help_text = "If already out, stay at a rest point and ask staff to help you get back."
+    return f"<b>{EN_LABEL[status]}</b> {help_text}"
+
+
+def _en_walk(cap, avoid, legs):
+    stairs = "Avoid stairs." if avoid else "Check stairs on arrival."
+    parts = [MARKER, "<h3>Walking and rest stops</h3>",
+             f"<p>Walking limit without a break: {cap} minutes. {stairs} "
+             "Confirm equipment, access and seating on site. If a leg is unconfirmed or cancelled, "
+             "check the rest of the route before going on. A budget entry does not confirm access.</p>"]
+    for leg in legs:
+        parts.append(f'<div class="card"><p><b>Day {leg["day"]} · {EN_ROLES[leg["role"]]}</b> '
+                     f'{escape(leg["from"])} → {escape(leg["to"])}<br>{_en_status(leg)}')
+        if leg["status"] == "verified":
+            e = leg["evidence"]
+            parts.append(f' Longest recorded walk: {e["max_walk_minutes"]} min. '
+                         f'Seating: {escape(e["seat"])}. Route: {escape(e["basis"])}. '
+                         f'<a href="{escape(e["url"], quote=True)}">Source</a> ({e["checked_on"]}).')
+        parts.append("</p></div>")
+    return "\n".join(parts + ["</div>"])
+
+
 def render_slot_status(leg):
     sid = escape(leg["slot_id"], quote=True)
+    if leg.get("lang") == "en":
+        return f'<p data-slow-slot="{sid}"><b>Walking:</b> {_en_status(leg)}</p>'
     status = leg["status"]
     return f'<p data-slow-slot="{sid}"><b>慢行：</b>{LABEL[status]}。{fallback_for(leg["role"], status)}</p>'
 
@@ -164,6 +210,8 @@ def render_walk(compiled):
     if compiled is None:
         return ""
     cap, avoid, legs = compiled
+    if legs and legs[0].get("lang") == "en":
+        return _en_walk(cap, avoid, legs)
     parts = [MARKER, '<h3>逐段慢行确认</h3>',
              f"<p>连续步行上限 {cap} 分钟；{'避开楼梯' if avoid else '楼梯按实际状况复核'}。"
              "当天设备、通行情况与座位仍须现场确认。前段未确认或已取消，不自动启动下一段。"

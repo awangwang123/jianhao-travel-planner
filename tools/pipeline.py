@@ -282,12 +282,17 @@ def cmd_new(args):
         last = data["days"][-1]
         days.append(dict(last, day=len(days) + 1))
     data["days"] = days
-    wd = "一二三四五六日"
+    english = getattr(args, "lang", "zh") == "en"
+    data["meta"]["lang"] = "en" if english else "zh"
+    wd = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun") if english else "一二三四五六日"
     for i, day in enumerate(data["days"]):
         dt = start + datetime.timedelta(days=i)
         day["date"] = dt.strftime("%m-%d")
         day["weekday"] = wd[dt.weekday()]
     data["meta"]["title"] = "%s %d 天 · 朋友版" % (args.dest, args.days)
+    if english:
+        data["meta"]["title"] = "%s · %d %s" % (args.dest, args.days, "day" if args.days == 1 else "days")
+        print("English controls and budget selected. Replace the sample itinerary, labels and notes in English.")
     data["meta"]["destination"] = args.dest
     data["meta"]["date_window"] = {"start": start.isoformat(),
                                    "end": (start + datetime.timedelta(days=args.days - 1)).isoformat()}
@@ -313,33 +318,38 @@ def cmd_outline(args):
     import re
     import json as _json
     data = _json.load(io.open(args.data, encoding="utf-8"))
+    from validate_trip_data import V, budget_calc, check_budget_qty_semantics, check_connections
+    from fact import resolve_slot_t, fact_display
+    v = V()
+    check_connections(data, v)
+    if v.fails:
+        sys.exit(1)
+    notices = v.warns
+    index = {r["id"]: r for table in ("transports", "flights") for r in data.get(table) or [] if r.get("id")}
     warns = []
     print("========== 行程简表 ==========")
     for day in data["days"]:
         print("D%s %s %s · %s" % (day["day"], day.get("date", ""), day.get("weekday", ""), day.get("theme", "")))
         prev = None
         for s in day["slots"]:
-            if isinstance(s["t"], str):
-                t = s["t"]
-            else:
-                tr = s["t"].get("tr_ref")
-                t = "?"
-                for trr in data.get("transports", []):
-                    if trr["id"] == tr:
-                        t = trr["applicability"].get(s["t"].get("field"), "?")
+            try:
+                t = resolve_slot_t(s.get("t"), index, s.get("id") or "slot")
+                if isinstance(t, dict):
+                    t = fact_display(t)
+                t = t or "?"
+            except ValueError as exc:
+                print("[FAIL] V20", exc)
+                sys.exit(1)
             if prev and t < prev:
                 warns.append("D%s 时刻倒退: %s 在 %s 之后" % (day["day"], t, prev))
             prev = t
             txt = re.sub(r"<[^>]+>", "", s.get("text", ""))[:38]
             print("  %s %-9s %s" % (t, s.get("type", ""), txt))
     print("========== 费用速算（主选，不含自选） ==========")
-    from validate_trip_data import V, budget_calc, check_budget_qty_semantics
-
-    v = V()
     if check_budget_qty_semantics(data, v):
         print("无法给出费用合计，请先修正上方 V29 提示的每人计费次数。")
         sys.exit(1)
-    if v.warns:
+    if v.warns > notices:
         warns.append("每人计费次数有待确认项，请核对上方 V29 提示。")
     budget = budget_calc(data, v)
     pax = data.get("meta", {}).get("pax") or {}
@@ -368,6 +378,7 @@ if __name__ == "__main__":
         p.add_argument("dest")
         p.add_argument("--days", type=int, default=3)
         p.add_argument("--start", required=True, help="首日日期 YYYY-MM-DD")
+        p.add_argument("--lang", choices=("zh", "en"), default="zh", help="路书界面与预算语言，正文由作者填写")
         p.add_argument("--dir", default="pkg_work")
         a = p.parse_args(sys.argv[2:])
         cmd_new(a)

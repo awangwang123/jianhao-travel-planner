@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(PKG, "assets"))   # 包内 basemap_tool（相对路径）
 sys.path.insert(0, HERE)                          # fact.resolve_slot_t（正文同一闸门）
-from basemap_tool import BasemapError, lonlat_to_tile_px, stitch   # noqa: E402
+from basemap_tool import BasemapError, lonlat_to_tile_px, stitch, tile_window   # noqa: E402
 from fact import resolve_slot_t                      # noqa: E402
 
 PAD = 60
@@ -35,6 +35,12 @@ DASH_BUS = "10 9"
 WARN = []
 _SRC, _EST, _TXT = [], [], []
 W0 = [0, 0]
+_LANG = "zh"  # Beta1：地图文案语言（单源=数据 meta.lang，main() 装填）
+
+def _sketch_suffix():
+    # Beta1 修正：布标预排/避让/连线/绘制必须共用同一个最终标签字符串——
+    # 此前预计算按中文「（示意）」（4 全角）而英文绘制「 (sketch)」，宽度差约 25px 导致布局失真。
+    return " (sketch)" if _LANG == "en" else "（示意）"
 
 # ── 登记/解析 ────────────────────────────────────────────────
 def T(sid, where=""):
@@ -112,6 +118,11 @@ def svg_wrap(base_png, body, note1, note2):
     w, h = W0[0], W0[1]
     style = ("width:auto;max-width:100%;max-height:520px;margin:10px auto;"
              "display:block;border-radius:12px")
+    # Beta1：note 行出界检查（此前 note 无检测——总览图英文说明右超 121px 的盲区）
+    for tag, note in (("note1", note1), ("note2", note2)):
+        est_w = 14 + int(FS_NOTE * sum(0.55 if ord(c) < 0x2E80 else 1.0 for c in (note or "")))
+        if est_w > w + 2:
+            WARN.append("map %s overflows viewBox: right=%d > w=%d :: %s" % (tag, est_w, w, (note or "")[:50]))
     return (
         "<svg class='zoomable' xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' "
         "viewBox='0 0 %d %d' width='%d' height='%d' style=\"%s\" role='img'>"
@@ -119,7 +130,7 @@ def svg_wrap(base_png, body, note1, note2):
         "%s"
         "<text x='14' y='%d' font-size='%d' fill='#5a5246' opacity='0.92'>%s</text>"
         "<text x='14' y='%d' font-size='%d' fill='#5a5246' opacity='0.92'>%s</text>"
-        "</svg>" % (w, h, w, h, style, b64, w, h, body, h - 14, FS_NOTE, note1, h - 34, FS_NOTE, note2)
+        "</svg>" % (w, h, w, h, style, b64, w, h, body, h - 14, FS_NOTE, esc(note1 or ""), h - 42, FS_NOTE, esc(note2 or ""))
     )
 
 def auto_layout(points, pos, W, H):
@@ -155,7 +166,7 @@ def auto_layout(points, pos, W, H):
         # 不可见（白边本为可读性设计）——12~13 之间的候选合法，与渲染层断言同口径（r+1）
         return any(_d(cx, cy) < 12 for cx, cy in all_dots)
 
-    NOTE_BAND = 52   # 底部两行说明（FS_NOTE=15×2+边距）——标签禁入，M10 驻点压「当次拉取」案
+    NOTE_BAND = 65   # 底部两行说明（FS_NOTE=15×2+边距）——标签禁入，M10 驻点压「当次拉取」案
 
     def out(r):
         return r[0] < 0 or r[2] > W or r[1] < 0 or r[3] > H or r[3] > H - NOTE_BAND
@@ -204,18 +215,21 @@ def auto_layout(points, pos, W, H):
     order = sorted(range(len(points)),
                    key=lambda i: (0 if (("anchor" in points[i]) or ("dx" in points[i])
                                         or ("dy" in points[i])) else 1,
-                                  -est_w(points[i]["label"] + ("" if points[i].get("solid", True) else "（示意）"))))
+                                  -est_w(points[i]["label"] + ("" if points[i].get("solid", True) else _sketch_suffix()))))
     for idx in order:
         p = points[idx]
         x, y = pos[p["key"]]
-        label = p["label"] + ("" if p.get("solid", True) else "（示意）")
+        label = p["label"] + ("" if p.get("solid", True) else _sketch_suffix())
         w = est_w(label)
         if ("anchor" in p) or ("dx" in p) or ("dy" in p):
             a = p.get("anchor", "start")
             dx = int(p.get("dx", 14))
             dy = int(p.get("dy", -12))
-            placed.append(rect(x, y, a, dx, dy, w))
-            layout.append([p, a, dx, dy, rect(x, y, a, dx, dy, w), False])
+            box = rect(x, y, a, dx, dy, w)
+            if a not in ("start", "end", "middle") or out(box) or hits(box):
+                WARN.append("explicit label overlaps or exceeds map: %s" % label)
+            placed.append(box)
+            layout.append([p, a, dx, dy, box, True])
             continue
         pick = place_one(x, y, w)
         if pick is None:
@@ -236,18 +250,30 @@ def auto_layout(points, pos, W, H):
             continue
         placed = [q for q in placed if q is not r_i]
         x, y = pos[ent[0]["key"]]
-        label = ent[0]["label"] + ("" if ent[0].get("solid", True) else "（示意）")
+        label = ent[0]["label"] + ("" if ent[0].get("solid", True) else _sketch_suffix())
         pick = place_one(x, y, est_w(label))
         if pick is not None and not any(not (pick[3][2] < q[0] or pick[3][0] > q[2]
                                              or pick[3][3] < q[1] or pick[3][1] > q[3])
                                         for q in placed):
             ent[0], ent[1], ent[2], ent[3], ent[4] = ent[0], pick[0], pick[1], pick[2], pick[3]
+        else:
+            # Beta1：避让失败（无碰撞空位）=标签将互撞——原实现静默放行，现并入 A3 同级警告。
+            # 触发即 A3 WARN>0=FAIL，制作侧须缩短标签或改用编号短名。
+            WARN.append("label overlap unresolved (no collision-free spot): %s" % label)
         placed.append(ent[4])
+    for j, entry in enumerate(layout):
+        x0, y0, x1, y1 = entry[4]
+        if out(entry[4]):
+            WARN.append("label outside free area: %s" % entry[0]["label"])
+        for other in layout[:j]:
+            u, v, u1, v1 = other[4]
+            if min(x1, u1) > max(x0, u) and min(y1, v1) > max(y0, v):
+                WARN.append("label collision: %s / %s" % (entry[0]["label"], other[0]["label"]))
     return [(e[0], e[1], e[2], e[3]) for e in layout]
 
 
 def dot(x, y, place, solid=True, anchor="start", dx=14, dy=-12):
-    label = place if solid else place + "（示意）"
+    label = place if solid else (place + "（示意）" if _LANG != "en" else place + " (sketch)")
     est_w = int(FS * sum(0.55 if ord(c) < 0x2E80 else 1.0 for c in label))
     tx = x + dx - (est_w / 2 if anchor == "middle" else (est_w if anchor == "end" else 0))
     ty = y + dy
@@ -259,12 +285,12 @@ def dot(x, y, place, solid=True, anchor="start", dx=14, dy=-12):
             "stroke-width='3' stroke-dasharray='5 4'/>" % (x, y, C_MAIN),
             "<text x='%d' y='%d' font-size='%d' font-weight='bold' fill='#2b2620' "
             "stroke='#ffffff' stroke-width='5' paint-order='stroke' text-anchor='%s'>%s</text>"
-            % (x + dx, ty, FS, anchor, label)]))
+            % (x + dx, ty, FS, anchor, esc(label))]))
     return ("".join([
         "<circle cx='%d' cy='%d' r='11' fill='%s' stroke='#ffffff' stroke-width='3'/>" % (x, y, C_MAIN),
         "<text x='%d' y='%d' font-size='%d' font-weight='bold' fill='#2b2620' "
         "stroke='#ffffff' stroke-width='5' paint-order='stroke' text-anchor='%s'>%s</text>"
-        % (x + dx, ty, FS, anchor, label)]))
+        % (x + dx, ty, FS, anchor, esc(label))]))
 
 def leader_line(x, y, rx1, ry1, rx2, ry2):
     """远位标签引线（2026-11-13 设计口径：读者不猜就知道标签对应哪个点——
@@ -285,24 +311,65 @@ def path(points, dash, width=6):
             % (pts, width, dashattr))
 
 def list_html(rows):
-    h = ["<div style='font-size:14px;line-height:1.85;margin-top:8px'>"]
+    h = ["<div style='font-size:14px;line-height:1.85;margin-top:8px;max-width:100%;overflow-wrap:anywhere'>"]
     for r in rows:
         h.append("<b>%s</b> — %s<br/>" % (esc(r.get("place", "")), esc(r.get("ev_text", ""))))
-    h.append("<span style='color:#5a5246'>（「约」=按行程正文时长推算的估计抵达；"
-             "空心点=片区示意，精确位待确认）</span></div>")
+    if _LANG == "en":
+        h.append("<span style='color:#5a5246'>(approx. = arrival derived from the day plan; hollow dot = area-level sketch, precise spot to confirm on site)</span></div>")
+    else:
+        h.append("<span style='color:#5a5246'>（「约」=按行程正文时长推算的估计抵达；"
+                 "空心点=片区示意，精确位待确认）</span></div>")
     return "".join(h)
 
 def esc(s):
     return (s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 # ── 主流程 ────────────────────────────────────────────────────
+def _font_size(width):
+    return 26 if width >= 450 else (20 if width >= 350 else 16)
+
+
+def plan_labels(data):
+    """在读取任一瓦片前检查全册，与成图共用坐标、标签、锚点及字号。"""
+    global FS, _LANG, WARN
+    saved = FS, _LANG, WARN
+    layouts = {}
+    try:
+        _LANG = (data.get("meta") or {}).get("lang", "zh")
+        for name, mp in (data.get("map_spec") or {}).get("maps", {}).items():
+            WARN = []
+            bbox, z = tuple(mp["bbox"]), int(mp["z"])
+            (left, top, right, bottom), _ = tile_window(bbox, z)
+            width, height = int(right-left), int(bottom-top)
+            points = mp.get("points") or []
+            pos = {p["key"]: node_px(*p["lonlat"], z, bbox) for p in points}
+            if len(points) != len(pos):
+                raise ValueError("%s 地图点位编号重复" % name)
+            FS = _font_size(width)
+            layout = auto_layout(points, pos, width, height)
+            for field in ("note1", "note2"):
+                note = mp.get(field) or ""
+                if note and (height < 65 or 14 + int(FS_NOTE * sum(
+                        .55 if ord(c) < 0x2E80 else 1 for c in note)) > width+2):
+                    WARN.append("%s outside map: %s" % (field, note[:50]))
+            if WARN:
+                raise ValueError("%s 地图文字重叠或越界，请缩短名称或调整锚点：%s" %
+                                 (name, " / ".join(dict.fromkeys(WARN))))
+            layouts[name] = (width, height, pos, layout)
+        return layouts
+    finally:
+        FS, _LANG, WARN = saved
+
+
 def main():
-    global _SLOTS, _TR
+    global _SLOTS, _TR, _LANG
     if len(sys.argv) < 2:
         print(__doc__)
         sys.exit(2)
     data_path = os.path.abspath(sys.argv[1])
     d = json.load(io.open(data_path, encoding="utf-8"))
+    # Beta1：地图文案语言单源=数据的 meta.lang（pipeline 只传数据路径，这里自取）
+    _LANG = (d.get("meta") or {}).get("lang", "zh")
     # v1.20 图像选项（schema §5d）：map:false=配置声明关闭，显式跳过（非静默）；
     # 数据闸 V27 已拦「声明关图却带 map_spec.maps」矛盾——走到这里还带 maps 即入口兜底拦。
     if not (d.get("image_options") or {}).get("map", True):
@@ -339,6 +406,12 @@ def main():
         for s in dy["slots"]:
             TIMES_IN(s, "slot:%s" % s.get("id"))
 
+    try:
+        layouts = plan_labels(d)
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        print("MAP LABEL PREFLIGHT FAIL:", exc)
+        sys.exit(1)
+    print("MAP LABEL PREFLIGHT OK: %d maps (estimated boxes)" % len(layouts))
     maps_dir = os.path.join(os.path.dirname(data_path), "maps")
     os.makedirs(maps_dir, exist_ok=True)
     products = []
@@ -351,18 +424,22 @@ def main():
             print("FAIL: 地图 %s：%s。请核查底图来源与缓存；本次不回写地图、不生成新成品。" % (name, exc))
             sys.exit(1)
         W0[0], W0[1] = meta["w"], meta["h"]
-        P = lambda ll: node_px(ll[0], ll[1], z, tuple(bbox))
-        pos = {p["key"]: P(p["lonlat"]) for p in mp["points"]}
+        # Beta1：字号随画布宽自适应——窄竖图（如 294px）配 26px 长英文标签必出界
+        #（西安三图实测 8 处右缘裁切）；宽高比档位换算，est_w/出界检查自动跟随。
+        global FS
+        width, height, pos, _layout = layouts[name]
+        if (width, height) != (meta["w"], meta["h"]):
+            raise ValueError("底图实际尺寸与预检不符，请核对裁剪范围")
+        FS = _font_size(width)
         body = []
         for ln in mp.get("lines", []):
             body.append(path([pos[k] for k in ln["via"]],
                              DASH_BUS if ln.get("dash") else "",
                              int(ln.get("width", 6))))
         # 预收集全部标签字形框（引线遮挡判定用）
-        _layout = auto_layout(mp["points"], pos, meta["w"], meta["h"])
         _frames = []
         for p, _a, _dx, _dy in _layout:
-            label = p["label"] + ("" if p.get("solid", True) else "（示意）")
+            label = p["label"] + ("" if p.get("solid", True) else _sketch_suffix())
             _w = int(FS * sum(0.55 if ord(c) < 0x2E80 else 1.0 for c in label))
             _tx = x0 = pos[p["key"]][0] + _dx - (_w / 2 if _a == "middle" else (_w if _a == "end" else 0))
             _ty = pos[p["key"]][1] + _dy
@@ -383,7 +460,7 @@ def main():
             # 远位标签归属（设计口径：读者不猜就知道标签对应哪个点——文字没重叠不代表知道指哪个点）：
             # 间隙 >30px 为远位；直线引线不被其他标签遮挡时画引线；被遮挡时升编号模式
             #（点圈角标+标签编号前缀，对号不跟线——M10 overview 驻点引线穿秋水宽条带案）。
-            label = p["label"] + ("" if p.get("solid", True) else "（示意）")
+            label = p["label"] + ("" if p.get("solid", True) else _sketch_suffix())
             _w = int(FS * sum(0.55 if ord(c) < 0x2E80 else 1.0 for c in label))
             _tx = x + _dx - (_w / 2 if _a == "middle" else (_w if _a == "end" else 0))
             _ty = y + _dy
@@ -414,7 +491,7 @@ def main():
         io.open(os.path.join(maps_dir, "%s_map.svg.txt" % name), "w", encoding="utf-8").write(html)
         tgt = mp.get("target", {})
         if tgt.get("figure"):     # 总览：overview_structured.figure_html
-            d["overview_structured"]["figure_html"] = html
+            d.setdefault("overview_structured", {})["figure_html"] = html
         if tgt.get("day"):        # 逐日：days[n].svg_html（day 从 1 计）
             d["days"][tgt["day"] - 1]["svg_html"] = html
         print("[%s] ok %dx%d, list=%d" % (name, meta["w"], meta["h"], len(rows)))

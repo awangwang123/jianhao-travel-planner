@@ -38,7 +38,10 @@ jobs:
         run: python -m pip install Pillow
 
       - name: Run basemap regression
-        run: python tools/test_basemap_quality.py
+        run: |
+          python tools/test_basemap_quality.py
+          python tools/test_photo_credits.py
+          python tools/test_bilingual_travel.py
 
       - name: Run offline performance and timing checks
         run: |

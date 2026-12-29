@@ -4,7 +4,7 @@
 
 Plan a trip with an AI assistant and save the result as a single HTML file. Open it on your phone to find the day's route, reservations, meal suggestions and budget, even when you're offline.
 
-**Language.** This page introduces the Chinese release. The workflow, sample roadbook and many field names are in Chinese. The public package does not promise a fully English interface.
+**For an English roadbook**, ask your assistant to set `meta.lang` to `"en"` and write the itinerary, table headings, captions and spending notes in English. The engine switches the navigation, reading controls and budget labels. Keep Chinese place names for taxis and directions. The demo below is in Chinese.
 
 [Download the interactive demo](preview/yunxi-3days.html) · [Phone preview](preview/demo-mobile.png) · [Desktop preview](preview/demo-desktop.png)
 
@@ -15,7 +15,7 @@ On GitHub, open the demo file page and download `yunxi-3days.html`. Open the sav
 Download the release ZIP, `setup_pack.py` and `SHA256SUMS.txt` from the same release into a new folder. Use the packaged ZIP instead of GitHub's automatically generated source archive. In the first command, substitute the actual ZIP filename and its checksum from `SHA256SUMS.txt`.
 
 ```bash
-python3 setup_pack.py "jianhao-travel-planner_v1.22.zip" --sha256 "REPLACE_WITH_ZIP_SHA256" --work "jianhao-travel-planner"
+python3 setup_pack.py "jianhao-travel-planner_v1.23.zip" --sha256 "REPLACE_WITH_ZIP_SHA256" --work "jianhao-travel-planner"
 cd "jianhao-travel-planner"
 python3 tools/pipeline.py full fixtures/demo/demo_full.json my-demo.html
 ```
@@ -25,6 +25,10 @@ Run one line at a time. On Windows, use `py -3` in place of `python3`. Stop if s
 Open `my-demo.html` in a browser. The fictional three-day trip includes six illustrations and no maps. On a phone, open 目录 and choose 第 2 天 or 预算. On a desktop, use the sidebar. The main budget is CNY 2,050 for two people, excluding local transfers, pier storage and optional extras. All example prices and places are fictional. Regenerate older files to get the new mobile navigation.
 
 ## Plan a real trip
+
+> Make a three-day English roadbook for Hangzhou. Use English and Chinese place names, show how to reach the correct station and list exactly what the budget covers. Include route maps and photos. Flag anything that still needs confirmation.
+
+New data files support `python3 tools/pipeline.py new Hangzhou --days 3 --start 2027-03-16 --lang en`. Replace the illustrative date. Fill in the resulting file before rendering. Existing HTML files need to be regenerated from their data. On mobile, open **Menu** to change text size, print or return to the top.
 
 1. Keep `SKILL.md`, `assets/` and `tools/` together. Give the folder to an assistant that can read and write files, run Python and look up current information. A chat-only assistant can help draft a plan.
 2. Specify the departure city, dates, party, travel pace and budget. Say whether the budget includes travel to and from the destination.

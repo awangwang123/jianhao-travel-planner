@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="zh-CN" data-skeleton-version="1.20.2">
-<!-- skeleton-version: 1.20.2 -->
+<html lang="zh-CN" data-skeleton-version="1.20.3">
+<!-- skeleton-version: 1.20.3 -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -161,11 +161,36 @@ html.js section.in .card,html.js section.in .day,html.js section.in .tip,html.js
   .slot{grid-template-columns:76px 1fr;gap:10px}
   .tb{font-size:.78rem;table-layout:fixed}
   .tb th,.tb td{padding:8px 8px;word-break:break-word;overflow-wrap:anywhere}
-  .toolbar{top:auto;bottom:14px;left:14px;right:auto;flex-direction:row}
+  .tb th{white-space:normal;overflow-wrap:anywhere;line-height:1.38;vertical-align:middle}
+  .tb th,.tb td{min-width:0}
+  body>.toolbar,body>.backtop{display:none}
+  #mtnTocMenu .toolbar{position:static;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0 14px}
+  #mtnTocMenu .toolbar .tbtn{flex:1 0 auto;min-width:44px;min-height:44px;font-size:.85rem;padding:7px 10px;box-shadow:none}
+  #mtnTocMenu .backtop{position:static;display:block;opacity:1;pointer-events:auto;width:44px;height:44px;box-shadow:none;flex-shrink:0}
+  .tb .time-pair{display:inline-flex;flex-wrap:wrap;gap:0 .2em}
+  .tb .time-pair span{white-space:nowrap}
+  .tb .time-duration{display:block;font-size:.9em}
+  .ct{min-width:0;overflow-wrap:anywhere}
   .tbtn{padding:7px 11px;font-size:.72rem;box-shadow:0 2px 8px rgba(0,0,0,.08);background:rgba(252,251,247,.92)}
 }
 
 /* ---------- 移动端表格列宽（colgroup）在桌面端还原 auto，桌面排版零变化 ---------- */
+/* 英文窄屏按行列出字段，双语地点和金额保留原行顺序。桌面与打印仍看原表。 */
+@media screen and (max-width:540px){
+  html:lang(en) .tb.fields{display:block;overflow:visible;background:none;border:none;margin-top:12px}
+  .tb.fields colgroup,.tb.fields thead,.tb.fields .field-head{display:none}
+  .tb.fields tbody{display:grid;gap:12px;min-width:0}
+  .tb.fields tr:not(.field-head){display:block;min-width:0;border-radius:var(--radius);border:1px solid var(--line);background:var(--surface)}
+  .tb.fields tr td{display:grid;grid-template-columns:minmax(0,32%) minmax(0,1fr);gap:10px;padding:10px 12px;line-height:1.48;font-size:.84rem;word-break:normal;overflow-wrap:anywhere}
+  .tb.fields tr td:first-child{background:#F2EEE3;border-radius:var(--radius) var(--radius) 0 0;font-weight:700;color:var(--ink)}
+  .tb.fields .field-key{display:block;font-weight:700;font-size:.76rem;color:var(--accent);align-self:start;line-height:1.55}
+  .tb.fields .field-value{min-width:0}
+  .tb.fields tr td:last-child{border-bottom:0}
+  html:lang(en) #cost .stat{flex:1 1 42%;min-width:0;padding:14px 12px;overflow-wrap:anywhere}
+  html:lang(en) #cost .stat:last-child{flex-basis:100%}
+  html:lang(en) #cost .stat .n{font-size:clamp(.95rem,4.8vw,1.2rem);line-height:1.38}
+}
+.field-key{display:none}
 @media (min-width:901px){.tb col{width:auto!important}}
 
 /* ---------- 打印 ---------- */
@@ -420,6 +445,32 @@ b,strong{color:var(--ink)}
   secs.forEach(function(s){ io.observe(s); });
 
   /* ---------- 6. 返回顶部 ---------- */
+  // 根据实际表头生成手机字段名。移动原节点，保留链接、富文本和事件，不复制内容。
+  if (document.documentElement.lang === "en") {
+    document.querySelectorAll("table.tb").forEach(function(table){
+      var rows = Array.from(table.rows), head = rows.shift();
+      if (!head || !rows.length || table.classList.contains("fields")) return;
+      var cols = Array.from(head.cells);
+      if (cols.length < 3 || cols.some(function(c){return c.tagName !== "TH" || !c.textContent.trim();})) return;
+      if (rows.some(function(row){
+        return row.cells.length !== cols.length || Array.from(row.cells).some(function(c){
+          return c.tagName !== "TD" || c.rowSpan !== 1 || c.colSpan !== 1;
+        });
+      })) return;
+      head.classList.add("field-head");
+      rows.forEach(function(row){
+        Array.from(row.cells).forEach(function(cell,i){
+          var value = document.createElement("div"), label = document.createElement("span");
+          value.className = "field-value";
+          label.className = "field-key";
+          label.textContent = cols[i].innerText.trim().replace(/\s+/g," ");
+          while (cell.firstChild) value.appendChild(cell.firstChild);
+          cell.append(label,value);
+        });
+      });
+      table.classList.add("fields");
+    });
+  }
   var bt = document.getElementById("backtop");
   window.addEventListener("scroll", function(){
     bt.classList.toggle("show", window.scrollY > 600);
@@ -433,6 +484,26 @@ b,strong{color:var(--ink)}
   var nowEl = document.getElementById("mtnNow");
   var quick = document.getElementById("mtnQuick");
   var phone = window.matchMedia("(max-width:900px)");
+  // 只移动原控件，保留字号、打印、返回顶部的键盘事件和焦点顺序。
+  var tools = document.querySelector(".toolbar");
+  var toolsHome = document.createComment("reading tools");
+  var backHome = document.createComment("back to top");
+  tools.before(toolsHome);
+  bt.before(backHome);
+  function placeTools(){
+    if (phone.matches && tools.parentNode !== menu) {
+      menu.querySelector("nav").before(tools);
+      tools.appendChild(bt);
+    } else if (!phone.matches && tools.parentNode === menu) {
+      toolsHome.after(tools);
+      backHome.after(bt);
+    }
+  }
+  function closeForAction(){
+    if (menu.open) menu.close();
+  }
+  bt.addEventListener("click",closeForAction,true);
+  document.getElementById("printBtn").addEventListener("click",closeForAction,true);
   var brand = document.querySelector(".side .logo");
   var entries = navLinks.map(function(a){
     var id = a.hash.slice(1), sec = document.getElementById(id);
@@ -444,7 +515,7 @@ b,strong{color:var(--ink)}
     if (day){
       // 优先使用作者的导航短名。旧生成器有时在第 12 字截断了括注。
       label = label.replace(/^(第\s*\d+\s*天|Day\s*\d+)\s*[·｜|:：–-]?\s*/i,"");
-      if (label.length >= 12 && full.indexOf(label) !== -1)
+      if (document.documentElement.lang !== "en" && label.length >= 12 && full.indexOf(label) !== -1)
         label = full.slice(full.indexOf(label));
       label = label.replace(/\s*[（(][^）)]*$/, "").replace(/[·｜|—\s]+$/, "");
       if (!label || /^(第\s*\d+\s*天|Day\s*\d+)$/i.test(label)){
@@ -548,12 +619,14 @@ b,strong{color:var(--ink)}
       else a.removeAttribute("aria-current");
     });
   }
+  if (phone.addEventListener) phone.addEventListener("change",resizeNav);
   nav.classList.add("ready");
   window.addEventListener("scroll",function(){
     if (phone.matches && !scheduled){ scheduled=true; requestAnimationFrame(updateNow); }
   },{passive:true});
   function resizeNav(){
     if (!phone.matches && menu.open) menu.close();
+    placeTools();
     document.documentElement.style.setProperty("--mtnh",nav.offsetHeight+"px");
     updateNow();
   }

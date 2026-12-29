@@ -1,6 +1,7 @@
 {
  "schema_version": "1.1",
  "meta": {
+  "lang": "zh",
   "title": "示例城市 3 天 · 朋友版",
   "destination": "示例城市",
   "home_city": "武汉",

@@ -121,12 +121,13 @@ def visible_budget_issue(summary, html, expected_budget_html=None):
     v = BudgetTotals()
     v.feed(html)
     v.close()
-    total = [(amount, label) for amount, label in v.cards if label.startswith("合计")]
+    total = [(amount, label) for amount, label in v.cards if label.startswith(("合计", "Total "))]
     if v.cost_count != 1 or len(total) != 1:
         return "预算区必须有且仅有一张可对账的主案合计卡，实际 %s 张" % len(total)
     amount, label = total[0]
     expected = format_budget_range(*summary["total"])
-    match = re.fullmatch(r"合计\s+([A-Z]{3})(?:（[^）]+）)?", label)
+    match = (re.fullmatch(r"合计\s+([A-Z]{3})(?:（[^）]+）)?", label)
+             or re.fullmatch(r"Total\s+([A-Z]{3})(?: \((?:solo|\d+ travellers)\))?", label))
     if amount != expected or not match or match[1] != summary["quote"]:
         return ("明细账合计 %s %s，成品显示 %s（%s）；金额或币种不一致"
                 % (expected, summary["quote"], amount, label))

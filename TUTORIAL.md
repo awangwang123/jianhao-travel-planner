@@ -11,14 +11,14 @@
 用一份虚构行程试装。生成后，用下方的天数、图片和预算核对结果。准备好 Python 3 和安装文件后，生成示范无需联网、AI 账号或地图服务。已有完整仓库时，跳过下载和安装，在仓库根目录只运行对应代码块的最后一条。
 
 1. 打开[正式发布页](https://github.com/awangwang123/jianhao-travel-planner/releases/latest)。把同一版本的技能压缩包、安装脚本 <code>setup_pack.py</code> 和校验文件 <code>SHA256SUMS.txt</code> 下载到一个新建的空文件夹。请选发布者提供的附件，跳过自动生成的源码包。
-2. 准备 Python 3，在这个文件夹打开终端。下面以 v1.22 为例，把压缩包文件名换成下载的实际名称，再从校验文件中找到该压缩包同一行的 64 位校验值，替换命令中引号里的提示文字。
+2. 准备 Python 3，在这个文件夹打开终端。下面以 v1.23 为例，把压缩包文件名换成下载的实际名称，再从校验文件中找到该压缩包同一行的 64 位校验值，替换命令中引号里的提示文字。
 3. 选择系统，逐条执行。若遇到错误，请立即停下。校验不符就重新核对附件，目标目录已存在就换空目录，保留旧文件和旧路书。
 
 <details>
 <summary>展开安装和生成步骤（Windows）</summary>
 
 ```powershell
-py -3 setup_pack.py "jianhao-travel-planner_v1.22.zip" --sha256 "替换为压缩包校验值" --work "jianhao-travel-planner"
+py -3 setup_pack.py "jianhao-travel-planner_v1.23.zip" --sha256 "替换为压缩包校验值" --work "jianhao-travel-planner"
 Set-Location -LiteralPath "jianhao-travel-planner"
 py -3 tools/pipeline.py full fixtures/demo/demo_full.json my-demo.html
 ```
@@ -29,7 +29,7 @@ py -3 tools/pipeline.py full fixtures/demo/demo_full.json my-demo.html
 <summary>展开安装和生成步骤（macOS / Linux）</summary>
 
 ```bash
-python3 setup_pack.py "jianhao-travel-planner_v1.22.zip" --sha256 "替换为压缩包校验值" --work "jianhao-travel-planner"
+python3 setup_pack.py "jianhao-travel-planner_v1.23.zip" --sha256 "替换为压缩包校验值" --work "jianhao-travel-planner"
 cd "jianhao-travel-planner"
 python3 tools/pipeline.py full fixtures/demo/demo_full.json my-demo.html
 ```

@@ -120,5 +120,36 @@ class SlowWalkTest(unittest.TestCase):
         self.assertIn("紧跟本时段", audit(bad_anchor, c)[0])
 
 
+class EnglishWalkTest(unittest.TestCase):
+    def test_language_and_day_markers(self):
+        data = base()
+        data["meta"]["lang"] = "en"
+        for leg in data["slow_walk"]["legs"]:
+            leg.update({"from":"A","to":"B"})
+        d = data["slow_walk"]["legs"]
+        d[1]["status"] = "cancelled"
+        compiled = compile_walk(data)
+        h = page(compiled)
+        self.assertIn("Cancelled. Skip this leg.", h)
+        self.assertIn("Unverified. Wait for confirmation.", h)
+        self.assertIn("Avoid stairs.",h)
+        self.assertNotIn("取消", h)
+        self.assertEqual(audit(h,compiled), [])
+        self.assertTrue(audit(h.replace("Unverified.", "OK",1),compiled))
+        self.assertTrue(audit(h.replace("Cancelled.", "OK",1),compiled))
+
+    def test_english_record_and_fallback(self):
+        data = base()
+        data["meta"]["lang"] = "en"
+        data["slow_walk"]["legs"][0].update(status="verified",evidence=verified())
+        compiled = compile_walk(data)
+        h = page(compiled)
+        self.assertIn("Checked earlier.",h)
+        self.assertIn("Longest recorded walk: 6 min.", h)
+        self.assertEqual(audit(h,compiled),[])
+        self.assertTrue(audit(h.replace("6 min.", "1 min."),compiled))
+        self.assertTrue(audit(page(compiled, "Seats are always available"),compiled))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

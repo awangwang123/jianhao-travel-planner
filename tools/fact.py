@@ -39,12 +39,17 @@ def validate_fact(fact, where="fact"):
         raise ValueError("%s: 缺 checked_at" % where)
 
 
-def fact_display(fact, where="fact"):
+def fact_display(fact, where="fact", lang="zh"):
     """展示文字派生（唯一实现）。R2：unverified 不再输出裸值；多值逐来源列出；去 12306 硬编码。"""
     validate_fact(fact, where)
     vals = [str(v) for v in fact["candidates"]]
     srcs = [str(s) for s in fact["sources"]]
     status = fact["status"]
+    if lang == "en":
+        if len(vals) == 1:
+            return vals[0] + {"unverified": " (unverified)", "pending_confirmation": " (confirm first)"}.get(status, "")
+        body = " / ".join("%s: %s" % pair for pair in zip(srcs, vals))
+        return body + " (confirm first)"
     if len(vals) == 1:
         tag = STATUS_TAG.get(status, "")
         return vals[0] + ("（%s）" % tag if tag else "")
@@ -73,7 +78,7 @@ def resolve_slot_t(val, tr_idx, where="slot.t"):
     return val
 
 
-def fill_slot_text(text, tr, where="slot.text"):
+def fill_slot_text(text, tr, where="slot.text", lang="zh"):
     """班次时刻文案占位符填充（R9，作者复核缺口①：同一班次发车时刻不得手写在正文/地图标题）：
     slot.text 中的 {dep}/{arr} 由该 slot 绑定班次的正本 dep_time/arr_time 派生填充
     （fact 正本经 fact_display 展示——核实状态随文案保留）。无占位符原样返回。"""
@@ -85,7 +90,7 @@ def fill_slot_text(text, tr, where="slot.text"):
         if ph in out:
             v = ap.get(fld)
             if isinstance(v, dict) and "candidates" in v:
-                v = fact_display(v, "%s.%s" % (where, fld))
+                v = fact_display(v, "%s.%s" % (where, fld), lang)
             out = out.replace(ph, str(v) if v is not None else "【%s 未填】" % ph)
     return out
 

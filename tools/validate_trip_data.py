@@ -68,6 +68,7 @@ FIX_HINTS = {
     "V28": "先核对主选门票与实际时段绑定；已移除或未选的票不要计入主预算；预算正文使用唯一明细账生成",
     "V27": "图像选项：image_options={map:bool, photo:bool}（§5d，缺省=双开）；map:false 时删 map_spec.maps、photo:false 时清 assets——声明与数据必须一致，矛盾即拦",
     "V29": "预算数量口径：unit=每人 的费用小计=单价×qty×人数（人数自动乘），qty 只能填每人的次数（车票/门票通常 1）——把误填进 qty 的人数删掉；确属每人重复多次，label 注明「每人×次数」",
+    "V33": "核对 connections 的出发、途中、到达、检票及下一班时段。余量按实际需求和订单填写；不要猜车站统一截止时间。",
     "V32": "换景点复核：请核对 itinerary_changes 中的旧景点别名、新景点名称及目标时段 replacement_slot。",
 }
 
@@ -488,11 +489,16 @@ def check_meal_coverage(data, v):
     报错带 day 号，修=补餐行数据（ref 绑 meals 表）而非拿字面词凑闸。
     判定窗口与 checklist 2b 口径一致（剥标签后前 18 字），两闸不打架：V25 查覆盖、checklist 查重复。"""
     n_days, lack_days = 0, []
+    # v1.20-en：英文数据的合法餐词（与 type=meal 结构并存，窗口判定中英词等价——
+    # 检查器认识英文餐词 ≠ 要求英文路书塞中文词凑闸）
+    EN_MEAL_WORDS = {"早餐": ("breakfast",), "午餐": ("lunch",), "晚餐": ("dinner", "supper")}
     for dy in data.get("days", []):
         n_days += 1
         joined = " ".join(re.sub(r"<[^>]+>", "", str(s.get("text") or ""))[:18]
                           for s in dy.get("slots", []))
-        lack = [x for x in ("早餐", "午餐", "晚餐") if x not in joined]
+        joined_l = joined.lower()
+        lack = [x for x in ("早餐", "午餐", "晚餐")
+                if x not in joined and not any(re.search(r"\b" + w + r"\b", joined_l) for w in EN_MEAL_WORDS[x])]
         if lack:
             lack_days.append((dy.get("day"), "、".join(lack)))
     if lack_days:
@@ -915,6 +921,109 @@ def fact_check(data, v):
             v.ok("V16", "事实候选结构合法（%d 处：候选/来源/状态/展示分离）" % found)
     else:
         v.ok("V16", "无 fact 候选结构（纯文本数据兼容）")
+
+
+def check_connections(data, v):
+    """V33 只核对有结构依据的同一时区衔接。未声明的余量、换乘和停检时间不能猜。"""
+    from fact import resolve_slot_t
+    if (data.get("meta") or {}).get("lang", "zh") not in ("en", "zh", "zh-CN"):
+        v.fail("V33", "meta.lang", "请使用 en 或 zh")
+    links = data.get("connections", [])
+    if not isinstance(links, list):
+        v.fail("V33", "connections", "请填数组")
+        return
+    records = {r["id"]: r for table in ("transports", "flights") for r in data.get(table) or [] if r.get("id")}
+    items = {}
+    paired = {}
+    for i, day in enumerate(data.get("days", [])):
+        for j, slot in enumerate(day.get("slots") or []):
+            sid = slot.get("id")
+            if not sid:
+                continue
+            items[sid] = (i, j, slot)
+            ref = slot.get("t")
+            if isinstance(ref, dict) and ref.get("tr_ref") in records:
+                pair = paired.setdefault(ref["tr_ref"], {})
+                pair.setdefault(ref.get("field"), []).append(sid)
+    def minute(value):
+        if isinstance(value, dict):
+            if value.get("status") != "confirmed" or len(value.get("candidates", [])) != 1:
+                raise ValueError("时刻尚未确认，无法验证衔接")
+            value = value["candidates"][0]
+        if not isinstance(value, str) or not re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", value):
+            raise ValueError("请填写有效的 HH:MM，不能用自由文本推算衔接")
+        hh, mm = map(int, value.split(":"))
+        return hh * 60 + mm
+    def point(sid):
+        if not isinstance(sid, str) or sid not in items:
+            raise ValueError("找不到时段 %r" % sid)
+        i, j, s = items[sid]
+        stamp = minute(resolve_slot_t(s.get("t"), records, sid))
+        return (i, j), 1440 * i + stamp
+    def duration(obj, key, default):
+        n = obj.get(key, default)
+        if type(n) is not int or n < 0:
+            raise ValueError(key + " 须为非负整数分钟")
+        return n
+    # 老册有成对引用时，至少能核对同日同一时区的出发、到达方向。
+    multi_zone = len((data.get("meta") or {}).get("timezones") or []) > 1
+    for key, pair in paired.items():
+        if multi_zone or len(pair.get("dep_time", [])) != 1 or len(pair.get("arr_time", [])) != 1:
+            continue
+        try:
+            a, ta = point(pair["dep_time"][0])
+            b, tb = point(pair["arr_time"][0])
+        except ValueError:
+            v.warn("V33", "%s 时刻待核，不能判定先后" % key)
+            continue
+        if a[0] == b[0] and (b <= a or tb <= ta):
+            v.fail("V33", key, "同日到达不得早于或等于出发，跨日请将到达放在对应日")
+    for i, leg in enumerate(links):
+        where = "connections[%d]" % i
+        try:
+            if not isinstance(leg, dict):
+                raise ValueError("每项须为对象")
+            if multi_zone and leg.get("same_zone") is not True:
+                raise ValueError("多时区只登记已确认同一时区的接驳，跨时区另核当地日期和时间")
+            via = leg.get("via_slots", [])
+            if not isinstance(via, list):
+                raise ValueError("via_slots 须为时段编号数组")
+            dep, arr = leg.get("depart_slot"), leg.get("arrive_slot")
+            ids = ([leg["ready_slot"]] if "ready_slot" in leg else []) + [dep] + via + [arr]
+            if "onward_slot" in leg:
+                ids += ([leg["gate_slot"]] if "gate_slot" in leg else []) + [leg["onward_slot"]]
+            elif any(k in leg for k in ("gate_slot", "min_buffer_minutes")):
+                raise ValueError("检票或预留时间须绑定下一班出发时段")
+            points = [point(k) for k in ids]
+            for n, ((a, ta), (b, tb)) in enumerate(zip(points, points[1:])):
+                if b <= a or tb <= ta:
+                    raise ValueError("%s → %s 顺序或时间倒置、重复" % (ids[n], ids[n+1]))
+            ref = leg.get("tr_ref")
+            if "tr_ref" in leg:
+                if not isinstance(ref, str) or ref not in records:
+                    raise ValueError("无此班次 " + str(ref))
+                ap = records[ref].get("applicability") or {}
+                for sid, field in ((dep, "dep_time"), (arr, "arr_time")):
+                    actual = items[sid][2]
+                    stamp = actual.get("t")
+                    if isinstance(stamp, dict) and "tr_ref" in stamp and (stamp["tr_ref"] != ref or stamp.get("field") != field):
+                        raise ValueError("%s 班次或起到字段不符" % sid)
+                    if minute(ap.get(field)) != point(sid)[1] % 1440:
+                        raise ValueError("%s 与 %s.%s 时刻不一致" % (sid, ref, field))
+            if point(arr)[1]-point(dep)[1] < duration(leg, "min_travel_minutes", 0):
+                raise ValueError("换乘途中时间不足")
+            if "onward_slot" in leg:
+                gap = point(leg["onward_slot"])[1] - point(arr)[1]
+                limit = duration(leg, "min_buffer_minutes", None)
+                if gap < limit:
+                    raise ValueError("到站至发车只有 %d 分钟，少于本行程填写的 %d 分钟" % (gap, limit))
+        except (ValueError, TypeError, KeyError) as exc:
+            v.fail("V33", where, str(exc))
+    if links and "V33" not in v.fails:
+        v.ok("V33", "%d 段衔接按时段先后、交通表与已声明余量核对" % len(links))
+    elif not links and paired:
+        v.warn("V33", "未提供 connections，未核验站内余量及换乘段；请按订单检查。")
+
 
 
 def time_consistency_check(data, v):
@@ -1477,6 +1586,7 @@ def main():
     schedule_check(data, v)
     biz_cost_check(data, v)
     time_consistency_check(data, v)
+    check_connections(data, v)
     flight_crossday_check(data, v)
     flight_duration_check(data, v)
     ticket_date_binding_check(data, v)

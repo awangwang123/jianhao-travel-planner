@@ -85,6 +85,9 @@ def inventory(data, cache):
         raise ValueError("map_spec.maps 须为按图名索引的对象")
 
     plans, total = _windows(maps)
+    from route_map import plan_labels
+    layouts = plan_labels(data)
+    result["estimated_labels"] = {k: len(boxes) for k, (_, _, _, boxes) in layouts.items()}
     try:
         base.require_image()
     except base.BasemapError as exc:
