@@ -1,0 +1,767 @@
+{
+  "schema_version": "1.0",
+  "meta": {
+    "lang": "en",
+    "demo": true,
+    "title": "A weekend on the Willow Quay waterfront",
+    "destination": "Willow Quay (柳湾镇)",
+    "home_city": "Brookgate (溪门)",
+    "date_window": {
+      "start": "2027-03-20",
+      "end": "2027-03-21"
+    },
+    "pax": {
+      "adults": 2,
+      "children": 0,
+      "note": "Two friends sharing a room"
+    },
+    "tier": "standard",
+    "timezones": [
+      {
+        "area": "Asia/Shanghai",
+        "utc_offset": "+08:00",
+        "vs_home_hours": 0
+      }
+    ],
+    "city_code": "willow",
+    "checked_at_label": "",
+    "budget_tail_note": "Includes local shuttles, the room, museum admission and meals. Intercity tickets, shopping and any storage fees are excluded.",
+    "optional_note": "The riverside walk is free in this fictional example. Skip it in heavy rain."
+  },
+  "flights": [],
+  "misc": [],
+  "routes": [],
+  "expenses": [
+    {
+      "id": "e001",
+      "ref": "tr001",
+      "category": "市内交通",
+      "label": "Willow Quay Station → Quay Hotel",
+      "amount": 5,
+      "currency": "CNY",
+      "unit": "每人",
+      "qty": 1,
+      "price_mode": "含税",
+      "tier": "主选",
+      "pay_status": "待付",
+      "verify_status": "estimated",
+      "source": "Fictional example for testing"
+    },
+    {
+      "id": "e002",
+      "ref": "tr002",
+      "category": "市内交通",
+      "label": "Quay Hotel → Willow Quay Station",
+      "amount": 5,
+      "currency": "CNY",
+      "unit": "每人",
+      "qty": 1,
+      "price_mode": "含税",
+      "tier": "主选",
+      "pay_status": "待付",
+      "verify_status": "estimated",
+      "source": "Fictional example for testing"
+    },
+    {
+      "id": "e003",
+      "ref": "t001",
+      "category": "门票",
+      "label": "Boat Museum",
+      "amount": 20,
+      "currency": "CNY",
+      "unit": "每人",
+      "qty": 1,
+      "price_mode": "含税",
+      "tier": "主选",
+      "pay_status": "待付",
+      "verify_status": "estimated",
+      "source": "Fictional example for testing"
+    },
+    {
+      "id": "e004",
+      "ref": "s001",
+      "category": "住宿",
+      "label": "Twin room for one night",
+      "amount": 260,
+      "currency": "CNY",
+      "unit": "每晚",
+      "qty": 1,
+      "price_mode": "含税",
+      "tier": "主选",
+      "pay_status": "待付",
+      "verify_status": "estimated",
+      "source": "Fictional example for testing"
+    },
+    {
+      "id": "e005",
+      "ref": "m001",
+      "category": "餐饮",
+      "label": "Day 1 · Breakfast at Station bakery",
+      "amount": 10,
+      "currency": "CNY",
+      "unit": "每人",
+      "qty": 1,
+      "price_mode": "含税",
+      "tier": "主选",
+      "pay_status": "待付",
+      "verify_status": "estimated",
+      "source": "Fictional example for testing"
+    },
+    {
+      "id": "e006",
+      "ref": "m002",
+      "category": "餐饮",
+      "label": "Day 1 · Lunch at Quay Kitchen",
+      "amount": 25,
+      "currency": "CNY",
+      "unit": "每人",
+      "qty": 1,
+      "price_mode": "含税",
+      "tier": "主选",
+      "pay_status": "待付",
+      "verify_status": "estimated",
+      "source": "Fictional example for testing"
+    },
+    {
+      "id": "e007",
+      "ref": "m003",
+      "category": "餐饮",
+      "label": "Day 1 · Dinner at Bridge Cafe",
+      "amount": 40,
+      "currency": "CNY",
+      "unit": "每人",
+      "qty": 1,
+      "price_mode": "含税",
+      "tier": "主选",
+      "pay_status": "待付",
+      "verify_status": "estimated",
+      "source": "Fictional example for testing"
+    },
+    {
+      "id": "e008",
+      "ref": "m004",
+      "category": "餐饮",
+      "label": "Day 2 · Breakfast at Quay Kitchen",
+      "amount": 10,
+      "currency": "CNY",
+      "unit": "每人",
+      "qty": 1,
+      "price_mode": "含税",
+      "tier": "主选",
+      "pay_status": "待付",
+      "verify_status": "estimated",
+      "source": "Fictional example for testing"
+    },
+    {
+      "id": "e009",
+      "ref": "m005",
+      "category": "餐饮",
+      "label": "Day 2 · Lunch at Print Lane cafe",
+      "amount": 25,
+      "currency": "CNY",
+      "unit": "每人",
+      "qty": 1,
+      "price_mode": "含税",
+      "tier": "主选",
+      "pay_status": "待付",
+      "verify_status": "estimated",
+      "source": "Fictional example for testing"
+    },
+    {
+      "id": "e010",
+      "ref": "m006",
+      "category": "餐饮",
+      "label": "Day 2 · Dinner at Station cafe",
+      "amount": 20,
+      "currency": "CNY",
+      "unit": "每人",
+      "qty": 1,
+      "price_mode": "含税",
+      "tier": "主选",
+      "pay_status": "待付",
+      "verify_status": "estimated",
+      "source": "Fictional example for testing"
+    }
+  ],
+  "transports": [
+    {
+      "id": "tr001",
+      "name": "Willow Quay Station → Quay Hotel",
+      "applicability": {
+        "mode": "Shuttle",
+        "dep_time": "08:50",
+        "arr_time": "09:20"
+      },
+      "text": "Board by the east exit. Get off at the hotel."
+    },
+    {
+      "id": "tr002",
+      "name": "Quay Hotel → Willow Quay Station",
+      "applicability": {
+        "mode": "Shuttle",
+        "dep_time": "14:40",
+        "arr_time": "15:10"
+      },
+      "text": "Pick up your bags first. Board by the hotel door."
+    }
+  ],
+  "tickets": [
+    {
+      "id": "t001",
+      "name": "Boat Museum (舟馆)",
+      "applicability": {
+        "date": "2027-03-20",
+        "ticket_type": "adult"
+      },
+      "text": "Day 1. Enter from the quay at the time in the itinerary. Keep your booking handy.",
+      "billing": {
+        "included_in": "e003"
+      }
+    }
+  ],
+  "stays": [
+    {
+      "id": "s001",
+      "name": "Quay Hotel (柳湾旅店)",
+      "text": "One twin room. Confirm bag storage before arrival.",
+      "billing": {
+        "included_in": "e004"
+      }
+    }
+  ],
+  "meals": [
+    {
+      "id": "m001",
+      "name": "Station bakery",
+      "text": "Warm bun",
+      "billing": {
+        "included_in": "e005"
+      }
+    },
+    {
+      "id": "m002",
+      "name": "Quay Kitchen",
+      "text": "Noodle soup",
+      "billing": {
+        "included_in": "e006"
+      }
+    },
+    {
+      "id": "m003",
+      "name": "Bridge Cafe",
+      "text": "Steamed fish with rice",
+      "billing": {
+        "included_in": "e007"
+      }
+    },
+    {
+      "id": "m004",
+      "name": "Quay Kitchen",
+      "text": "Congee and egg",
+      "billing": {
+        "included_in": "e008"
+      }
+    },
+    {
+      "id": "m005",
+      "name": "Print Lane cafe",
+      "text": "Dumplings",
+      "billing": {
+        "included_in": "e009"
+      }
+    },
+    {
+      "id": "m006",
+      "name": "Station cafe",
+      "text": "Rice box to go",
+      "billing": {
+        "included_in": "e010"
+      }
+    }
+  ],
+  "days": [
+    {
+      "day": 1,
+      "date": "03-20",
+      "weekday": "Sat",
+      "city": "Willow Quay (柳湾镇)",
+      "theme": "Boat Museum and the old bridge",
+      "slots": [
+        {
+          "id": "d1s1",
+          "t": "08:20",
+          "type": "meal",
+          "text": "Breakfast at the station bakery. Meet at the east exit.",
+          "ref": "m001"
+        },
+        {
+          "id": "d1s2",
+          "t": {
+            "tr_ref": "tr001",
+            "field": "dep_time"
+          },
+          "type": "transport",
+          "text": "Take the hotel shuttle from the east exit (东出口).",
+          "ref": "tr001"
+        },
+        {
+          "id": "d1s3",
+          "t": {
+            "tr_ref": "tr001",
+            "field": "arr_time"
+          },
+          "type": "note",
+          "text": "Leave bags at Quay Hotel (柳湾旅店). Keep the receipt and walk along the quay."
+        },
+        {
+          "id": "d1s4",
+          "t": "10:00",
+          "type": "spot",
+          "text": "Boat Museum (舟馆). Start with the boat models, then walk to the gallery window.",
+          "ref": "t001"
+        },
+        {
+          "id": "d1s5",
+          "t": "12:00",
+          "type": "meal",
+          "text": "Lunch at Quay Kitchen. Order a bowl of noodles each.",
+          "ref": "m002"
+        },
+        {
+          "id": "d1s6",
+          "t": "14:00",
+          "type": "checkin",
+          "text": "Check in at Quay Hotel and rest. Ask about bag storage for tomorrow.",
+          "ref": "s001"
+        },
+        {
+          "id": "d1s7",
+          "t": "15:30",
+          "type": "spot",
+          "text": "Walk to Old Bridge (老桥) along the waterfront. Return by the same path."
+        },
+        {
+          "id": "d1s8",
+          "t": "18:00",
+          "type": "meal",
+          "text": "Dinner at Bridge Cafe. Walk back to the hotel.",
+          "ref": "m003"
+        }
+      ],
+      "meals": {
+        "早餐": "m001",
+        "午餐": "m002",
+        "晚餐": "m003"
+      },
+      "stay": "s001",
+      "cam": [
+        {
+          "spot": "Gallery window",
+          "scope": "slot",
+          "slot_ref": "d1s4",
+          "how": "Frame the quay through the window."
+        },
+        {
+          "spot": "Old Bridge",
+          "scope": "slot",
+          "slot_ref": "d1s7",
+          "how": "Use the arch to frame the boats."
+        }
+      ],
+      "knowhow": "In this imaginary town, the boats have flat bottoms for the shallow canal.",
+      "planb": "If the museum is full, walk the quay instead and remove admission from the budget.",
+      "svg_html": "",
+      "photos_html": ""
+    },
+    {
+      "day": 2,
+      "date": "03-21",
+      "weekday": "Sun",
+      "city": "Willow Quay (柳湾镇)",
+      "theme": "A print workshop and the return train",
+      "slots": [
+        {
+          "id": "d2s1",
+          "t": "08:30",
+          "type": "meal",
+          "text": "Breakfast at Quay Kitchen.",
+          "ref": "m004"
+        },
+        {
+          "id": "d2s2",
+          "t": "09:00",
+          "type": "note",
+          "text": "Check out. Leave bags at the hotel as agreed. If storage is unavailable, shorten the walk and keep bags with you."
+        },
+        {
+          "id": "d2s3",
+          "t": "10:00",
+          "type": "spot",
+          "text": "Visit the free print workshop on Print Lane (印巷). Watch the ink rollers."
+        },
+        {
+          "id": "d2s4",
+          "t": "12:00",
+          "type": "meal",
+          "text": "Lunch at the cafe on Print Lane.",
+          "ref": "m005"
+        },
+        {
+          "id": "d2s5",
+          "t": "13:10",
+          "type": "spot",
+          "text": "Follow Lantern Alley (灯巷) back toward the hotel."
+        },
+        {
+          "id": "d2s6",
+          "t": "14:15",
+          "type": "note",
+          "text": "Collect your bags and wait at the hotel entrance."
+        },
+        {
+          "id": "d2s7",
+          "t": {
+            "tr_ref": "tr002",
+            "field": "dep_time"
+          },
+          "type": "transport",
+          "text": "Take the shuttle to Willow Quay Station (柳湾站).",
+          "ref": "tr002"
+        },
+        {
+          "id": "d2s8",
+          "t": {
+            "tr_ref": "tr002",
+            "field": "arr_time"
+          },
+          "type": "note",
+          "text": "Enter the station, clear security and check the gate and cutoff on the board."
+        },
+        {
+          "id": "d2s9",
+          "t": "16:10",
+          "type": "meal",
+          "text": "Dinner at the station cafe. Take the rice box to go if the queue is long. Keep an eye on the gate.",
+          "ref": "m006"
+        },
+        {
+          "id": "d2s10",
+          "t": "17:00",
+          "type": "transport",
+          "text": "Example departure from Willow Quay Station. The guide ends on board."
+        }
+      ],
+      "meals": {
+        "早餐": "m004",
+        "午餐": "m005",
+        "晚餐": "m006"
+      },
+      "stay": null,
+      "cam": [
+        {
+          "spot": "Print Lane",
+          "scope": "slot",
+          "slot_ref": "d2s3",
+          "how": "Focus on the wooden blocks. Ask before photographing the workshop."
+        },
+        {
+          "spot": "Lantern Alley",
+          "scope": "slot",
+          "slot_ref": "d2s5",
+          "how": "Look up to catch the rows of lanterns."
+        }
+      ],
+      "knowhow": "The workshop prints each colour from a different block.",
+      "planb": "In rain, skip Lantern Alley and walk straight back after lunch.",
+      "svg_html": "",
+      "photos_html": ""
+    }
+  ],
+  "image_options": {
+    "map": false,
+    "photo": false
+  },
+  "map_spec": {
+    "clear_routes": true,
+    "maps": {}
+  },
+  "connections": [
+    {
+      "tr_ref": "tr001",
+      "depart_slot": "d1s2",
+      "arrive_slot": "d1s3"
+    },
+    {
+      "tr_ref": "tr002",
+      "ready_slot": "d2s6",
+      "depart_slot": "d2s7",
+      "arrive_slot": "d2s8",
+      "onward_slot": "d2s10",
+      "min_buffer_minutes": 110
+    }
+  ],
+  "overview_structured": {
+    "eyebrow": "Overview · At a glance",
+    "h1": "Two days in Willow Quay",
+    "leads": [
+      "Fictional example for two friends. All places, times and prices are invented.",
+      "Start at the station on Saturday. Stay one night by the canal and return to the station on Sunday."
+    ],
+    "warn_line": "Before departure, confirm tickets, hotel storage and transport. All details here are fictional.",
+    "weather": [
+      {
+        "d": "03-20 Sat",
+        "w": "Illustration · 12–18°C",
+        "t": "Pack a light layer"
+      },
+      {
+        "d": "03-21 Sun",
+        "w": "Illustration · 11–16°C",
+        "t": "Carry an umbrella"
+      }
+    ],
+    "weather_note": "<p>Check the local forecast before leaving.</p>",
+    "figure_html": "",
+    "tail_note": ""
+  },
+  "prep_structured": {
+    "cards": [
+      {
+        "card_attr": "id=\"prep-gear\"",
+        "eyebrow": "What to pack",
+        "lead_p": "Before you leave home",
+        "items": [
+          {
+            "id": "gk1",
+            "html": "Save the hotel name and station in Chinese offline. Carry a second payment method."
+          },
+          {
+            "id": "gk2",
+            "html": "Confirm luggage storage and the shuttle stop with the hotel."
+          }
+        ]
+      }
+    ]
+  },
+  "drive_structured": {
+    "eyebrow": "Intercity leg",
+    "h2": "Station transfers",
+    "lead": "Both shuttles are included. Book intercity tickets separately.",
+    "table": {
+      "widths": [
+        "30%",
+        "35%",
+        "35%"
+      ],
+      "cols": [
+        "Leg",
+        "Board here",
+        "Time"
+      ],
+      "rows": [
+        [
+          "To hotel",
+          "East exit",
+          ""
+        ],
+        [
+          "To station",
+          "Hotel entrance",
+          ""
+        ]
+      ],
+      "_row_refs": [
+        "tr001",
+        "tr002"
+      ]
+    },
+    "tail_notes": [
+      "Check the exact station and gate on your booking. If the shuttle is cancelled, ask the hotel to call a taxi and confirm the fare first."
+    ]
+  },
+  "stay_structured": {
+    "eyebrow": "Where you sleep",
+    "h2": "Quay Hotel (柳湾旅店)",
+    "lead": "Confirm the room type and luggage arrangements.",
+    "table": {
+      "widths": [
+        "30%",
+        "35%",
+        "35%"
+      ],
+      "cols": [
+        "Hotel",
+        "Room",
+        "Billing"
+      ],
+      "rows": [
+        [
+          "Quay Hotel",
+          "Twin · one night",
+          "CNY 260 per room for both travellers"
+        ]
+      ]
+    },
+    "tail_notes": []
+  },
+  "ticket_structured": {
+    "eyebrow": "Tickets & booking",
+    "h2": "Boat Museum",
+    "lead": "Replace the sample ticket with a real booking.",
+    "table": {
+      "widths": [
+        "30%",
+        "35%",
+        "35%"
+      ],
+      "cols": [
+        "Place",
+        "Per adult",
+        "Entry"
+      ],
+      "rows": [
+        [
+          "Boat Museum",
+          "",
+          ""
+        ]
+      ],
+      "_row_refs": [
+        "t001"
+      ]
+    },
+    "tail_notes": []
+  },
+  "gift_structured": {
+    "eyebrow": "Souvenirs · bring one home",
+    "h2": "A small print",
+    "lead": "Shopping is optional and excluded from the total.",
+    "table": {
+      "widths": [
+        "30%",
+        "35%",
+        "35%"
+      ],
+      "cols": [
+        "Gift",
+        "Where",
+        "Why"
+      ],
+      "rows": [
+        [
+          "Postcard",
+          "Print Lane",
+          "A motif from the workshop"
+        ]
+      ]
+    },
+    "tail_notes": []
+  },
+  "tips_structured": {
+    "eyebrow": "Tips",
+    "h2": "Before the walk",
+    "lead": "Keep a copy of the route on your phone.",
+    "tips": [
+      "Rain plan — skip the bridge if the path is slippery.",
+      "Phone camera settings — tap the bright window to preserve detail.",
+      "If your card fails, ask about a different payment method."
+    ],
+    "tail_cards": []
+  },
+  "sos_structured": {
+    "eyebrow": "Emergency",
+    "h2": "If you need help",
+    "lead": "Ask staff at the hotel or station.",
+    "cards": [
+      {
+        "h4": "Medical help",
+        "p": "Before travel, save a verified local hospital emergency department and its address in Chinese. This fictional example has no real hospital details."
+      },
+      {
+        "h4": "No signal",
+        "p": "Show the saved Chinese destination to the staff. Verify local emergency contacts before a real trip."
+      }
+    ]
+  },
+  "boost_structured": {
+    "eyebrow": "Optional · if you have energy",
+    "h2": "A slower afternoon",
+    "lead": "Only if the weather is clear.",
+    "items": [
+      {
+        "html": "Sit by the bridge after the walk and watch the boats."
+      }
+    ]
+  },
+  "eat_structured": {
+    "eyebrow": "Eat exactly like this",
+    "h2": "Six meals for two",
+    "lead": "Choose one dish each. See the budget for individual prices.",
+    "groups": [
+      {
+        "title": "Day 1",
+        "widths": [
+          "30%",
+          "35%",
+          "35%"
+        ],
+        "cols": [
+          "Meal & place",
+          "Dish",
+          "Fallback"
+        ],
+        "rows": [
+          [
+            "Breakfast · Station bakery",
+            "Warm bun",
+            "Bring a snack"
+          ],
+          [
+            "Lunch · Quay Kitchen",
+            "Noodle soup",
+            "Rice bowl"
+          ],
+          [
+            "Dinner · Bridge Cafe",
+            "Steamed fish with rice",
+            "Vegetable noodles"
+          ]
+        ]
+      },
+      {
+        "title": "Day 2",
+        "widths": [
+          "30%",
+          "35%",
+          "35%"
+        ],
+        "cols": [
+          "Meal & place",
+          "Dish",
+          "Fallback"
+        ],
+        "rows": [
+          [
+            "Breakfast · Quay Kitchen",
+            "Congee and egg",
+            "Bakery"
+          ],
+          [
+            "Lunch · Print Lane cafe",
+            "Dumplings",
+            "Noodles"
+          ],
+          [
+            "Dinner · Station cafe",
+            "Rice box to go",
+            "Pack food in town"
+          ]
+        ]
+      }
+    ],
+    "tail_title": "Premium experience",
+    "tail_body": "The fish dinner is the most expensive meal here. A bowl of noodles costs less. Ask about hidden costs before ordering.",
+    "tail_cards": [],
+    "tail_footer": ""
+  }
+}

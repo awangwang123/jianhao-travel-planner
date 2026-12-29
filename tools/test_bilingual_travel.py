@@ -52,6 +52,33 @@ class Travel(unittest.TestCase):
             self.assertEqual(obj["meta"]["lang"], lang)
             self.assertEqual(obj["days"][0]["weekday"], "Tue" if lang == "en" else "二")
 
+    def test_english_example_round_trip(self):
+        p = command("pipeline", "full", ROOT / "fixtures/demo/demo_en.json", self.book)
+        self.assertEqual(p.returncode, 0, p.stdout[-1000:])
+        page = self.book.read_text(encoding="utf8")
+        for text in ("Itinerary", "Budget", "Willow Quay", "柳湾镇", ">580~580<", ">290~290<",
+                     "image-options: map=off photo=off", "Demo data"):
+            self.assertIn(text, page, text)
+        self.book.write_text(page.replace("hospital emergency department", "information desk")
+                             .replace("hospital details", "contact details"), encoding="utf8")
+        p = command("checklist", self.book)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("应急无医疗落点", p.stdout)
+
+    @unittest.skipUnless(os.getenv("ROADBOOK_VISUAL_TEST") == "1", "需浏览器")
+    def test_visual_photo_off_and_on(self):
+        p = command("pipeline", "full", ROOT / "fixtures/demo/demo_en.json", self.book)
+        self.assertEqual(p.returncode, 0, p.stdout[-1200:])
+        p = command("checklist", self.book, "--visual")
+        self.assertEqual(p.returncode, 0, p.stdout[-1600:])
+        self.assertIn("[SKIP] 图渲染", p.stdout)
+        self.assertNotIn("页面 0 张", p.stdout)
+        page = self.book.read_text(encoding="utf8")
+        self.book.write_text(page.replace("map=off photo=off", "map=off photo=on"), encoding="utf8")
+        p = command("checklist", self.book)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("[FAIL] 配图", p.stdout)
+
     def test_controls_and_camera(self):
         d = json.loads(DEMO.read_text(encoding="utf8"))
         d["meta"]["lang"] = "en"

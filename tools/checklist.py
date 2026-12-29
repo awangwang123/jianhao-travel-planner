@@ -474,8 +474,9 @@ if tt is not None and "雨天" not in tt and "rain" not in tt.lower():
 ct = _sec_txt("cost")
 if ct is not None and "隐藏成本" not in ct and "hidden cost" not in ct.lower():
     checks_7g.append(("预算缺隐藏成本行", "核心铁律 7：过路/停车/服务费/小费必须留行"))
+is_english = bool('<!-- lang: en -->' in t or re.search(r'<html[^>]*\blang=["\']en(?:-[\w-]+)?["\']', t, re.I))
 so = _sec_txt("sos")
-if so is not None and not any(w in so for w in ["医院", "120", "急诊", "医疗"]):
+if so is not None and not any(w in so for w in ["医院", "120", "急诊", "医疗"]) and not (is_english and re.search(r"\b(?:hospital|emergency department)\b", so, re.I)):
     checks_7g.append(("应急无医疗落点", "sos 必须有医院/急诊/120 兜底"))
 ov = _sec_txt("overview")
 if ov is not None:
@@ -516,7 +517,7 @@ if day_secs and no_jw:
 for no, body in enumerate(day_secs, 1):
     if re.search(r"(?:\|\s*Time:\s*\|\s*Shot:|｜时段：\s*｜拍法：)", body):
         mor.append(("第%d天机位时刻空白" % no, "检查机位的 slot_ref 与行程时刻"))
-if '<!-- lang: en -->' in t or re.search(r'<html[^>]*\blang=["\']en(?:-[\w-]+)?["\']', t, re.I):
+if is_english:
     if not re.search(r'<html[^>]*\blang=["\']en(?:-[\w-]+)?["\']', t, re.I):
         mor.append(("英文页面语言错误", "请从 meta.lang=en 重新生成"))
     for key, label in (("overview","Overview"),("drive","Route"),("cost","Budget"),("eat","Food")):
@@ -657,7 +658,10 @@ if VISUAL:
             pg.wait_for_timeout(800)
             dead = pg.evaluate("""() => Array.from(document.querySelectorAll('figure img')).filter(
                 im => !(im.naturalWidth > 0 && im.getBoundingClientRect().width > 50)).length""")
-            if n_fig == 0:
+            if n_fig == 0 and _mopt and not OPT_PHOTO and not _ph_img:
+                results.append(("SKIP", "图渲染", "不适用（本册关闭照片且无照片残留）"))
+                print("⏭ [SKIP] 图渲染 | 不适用（本册关闭照片且无照片残留）")
+            elif n_fig == 0:
                 addw("图渲染", "页面 0 张 figure img（若配图对称律 PASS 则图在结构外，人工确认）")
             elif dead:
                 # v1.4 二次确认：死图可能是懒加载时序（IO 触发晚/解码慢）而非真坏——回顶再滚底重查一次，仍死才 FAIL

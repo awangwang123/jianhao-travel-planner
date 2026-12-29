@@ -14,6 +14,8 @@
 
 英文版在第 1 步末尾加 `--lang en`，或将已有数据的 `meta.lang` 设为 `"en"` 再生成。正文、表头和费用说明需要自己填写英文。保留中文地名方便问路。检查时打开手机 Menu，确认预算标题 Budget 和人均、总计的单位。机位引用时段即可，跨段接驳按 [数据说明](schema.md) 填写。
 
+只想先看英文效果，可直接运行 `py -3 tools/pipeline.py full fixtures/demo/demo_en.json willow.html`，再用浏览器打开 `willow.html`。虚构两日行程，两人合计 580 元，人均 290 元，地图和照片均关闭。
+
 ```powershell
 # 1. 建数据骨架：生成可直接填写的 trip_data.json（以下日期仅为示例，请替换为实际出发日）
 py -3 tools/pipeline.py new 我的目的地 --days 3 --start 2027-05-14
