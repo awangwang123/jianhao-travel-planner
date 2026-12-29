@@ -13,7 +13,10 @@ import argparse
 import base64
 import copy
 import hashlib
+import html
 import io
+from pathlib import Path
+import tempfile
 import json
 import os
 import re
@@ -35,23 +38,110 @@ def _api(params):
     url = API + "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read().decode("utf-8"))
+        data = json.loads(r.read().decode("utf-8"))
+    if data.get("error"):
+        sys.exit("FAIL: Commons: " + str(data["error"].get("code", "query failed")))
+    return data
 
 
 def _strip_html(s):
-    return re.sub(r"<[^>]+>", "", s or "").strip()
+    return html.unescape(re.sub(r"<[^>]+>", "", s or "")).strip()
 
 
 def _load_manifest(d):
-    p = os.path.join(d, MANIFEST)
-    if os.path.exists(p):
-        return json.load(io.open(p, encoding="utf-8"))
-    return []
+    p = Path(d) / MANIFEST
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
 
 
 def _save_manifest(d, items):
-    io.open(os.path.join(d, MANIFEST), "w", encoding="utf-8").write(
-        json.dumps(items, ensure_ascii=False, indent=1))
+    _save_json(Path(d) / MANIFEST, items)
+
+
+def _save_json(path, data):
+    path = Path(path)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as fp:
+        temp = Path(fp.name)
+        json.dump(data, fp, ensure_ascii=False, indent=1)
+    try:
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def _image(blob):
+    """按文件内容核验，不信扩展名或网站标称格式。"""
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(blob)) as im:
+            im.verify()
+        with Image.open(io.BytesIO(blob)) as im:
+            im.load()
+            typ = im.format
+            size = im.size
+    except ImportError:
+        sys.exit("FAIL: install Pillow to verify image files.")
+    except Exception as err:
+        sys.exit("FAIL: invalid image: %s" % err)
+    if typ not in ("JPEG", "PNG", "WEBP", "GIF"):
+        sys.exit("FAIL: unsupported image format: " + str(typ))
+    return typ.lower(), size
+
+
+def _link(url):
+    if not url:
+        return ""
+    parsed = urllib.parse.urlsplit(url)
+    if (parsed.scheme not in ("http", "https") or not parsed.hostname
+            or parsed.username is not None or any(ch.isspace() for ch in url)):
+        sys.exit("FAIL: source and license links must be public web URLs.")
+    return url
+
+
+def _cc_url(lic):
+    # 兼容旧清单。没有对应关系时不杜撰许可地址。
+    if lic.upper() in ("CC0", "CC0 1.0"):
+        return "https://creativecommons.org/publicdomain/zero/1.0/"
+    match = re.fullmatch(r"CC (BY(?:-SA)?) ([1-4]\.[0-9])", lic, re.I)
+    if match:
+        return "https://creativecommons.org/licenses/%s/%s/" % (match[1].lower(), match[2])
+    return ""
+
+
+def _source(title):
+    return "https://commons.wikimedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"), safe=":")
+
+
+def _credit(record, item, en):
+    """只有来自图库的下载记录可自动使用图库名，不按文件夹推定来源。"""
+    def value(k):
+        return str(record.get(k) or item.get(k) or "").strip()
+
+    title = record.get("title") or ""
+    old_commons = (title.startswith("File:") and record.get("sha256_16")
+                   and not record.get("source") and not record.get("source_url"))
+    commons = record.get("source") == "Wikimedia Commons" or old_commons
+    label = "Wikimedia Commons" if commons else value("source")
+    page = _link(value("source_url")) or (_source(title) if commons and title else "")
+    author, lic = value("artist"), value("license")
+    if not author or not lic or author == "?" or lic == "?":
+        sys.exit("FAIL: verify artist and permission for " + item["file"])
+    lic_url = _link(value("license_url")) or _cc_url(lic)
+    if commons and (not page or (lic.upper().startswith("CC ") and not lic_url)):
+        sys.exit("FAIL: check the file page and license link for " + item["file"])
+
+    def anchor(s, url):
+        s = html.escape(s)
+        if not url:
+            return s
+        return '<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>' % (html.escape(url), s)
+
+    result = ("Photo: " if en else "图：") + html.escape(author)
+    if label or page:
+        result += " / " + anchor(label or ("Source" if en else "来源"), page)
+    result += " · " + anchor(lic, lic_url)
+    if value("changes"):
+        result += " · " + html.escape(value("changes"))
+    return result
 
 
 def cmd_search(args):
@@ -98,40 +188,44 @@ def cmd_fetch(args):
     req = urllib.request.Request(thumb, headers=UA)
     with urllib.request.urlopen(req, timeout=60) as r:
         blob = r.read()
-    ext = ".jpg" if "jpeg" in ii.get("mime", "jpg") else ".png"
-    fn = os.path.join(d, re.sub(r"[^A-Za-z0-9_.-]", "_", title[5:])[:60] + ext)
-    open(fn, "wb").write(blob)
-    status = "OK"
-    try:
-        from PIL import Image
-        im = Image.open(fn)
-        im.load()
-        status = "OK %dx%d" % im.size
-    except Exception as e:
-        status = "BROKEN: " + str(e)[:60]
-        print("WARN image failed integrity check — do not use:", status)
-    sha = hashlib.sha256(blob).hexdigest()[:16]
-    items = _load_manifest(d)
-    items = [x for x in items if x.get("file") != os.path.basename(fn)]
-    items.append({"file": os.path.basename(fn), "title": title, "note": args.note or "",
-                  "artist": _strip_html((em.get("Artist") or {}).get("value", "")),
-                  "license": _strip_html((em.get("LicenseShortName") or {}).get("value", "")),
-                  "sha256_16": sha, "bytes": len(blob)})
-    _save_manifest(d, items)
-    print("%s %s %dKB | %s" % (status, os.path.basename(fn), len(blob) // 1024, title))
+    typ, (width, height) = _image(blob)
+    ext = "jpg" if typ == "jpeg" else typ
+    # 保留可读短名，并用完整标题摘要区分非拉丁文字和相同长前缀。
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(title[5:]).stem).strip("_")[:40] or "photo"
+    key = hashlib.sha256(title.encode("utf8")).hexdigest()[:12]
+    sha = hashlib.sha256(blob).hexdigest()
+    fn = Path(d) / ("%s-%s-%s.%s" % (stem, key, sha[:12], ext))
+    lic = _strip_html((em.get("LicenseShortName") or {}).get("value", ""))
+    page = _link(ii.get("descriptionurl") or _source(title))
+    lic_url = _link((em.get("LicenseUrl") or {}).get("value", "")) or _cc_url(lic)
+    info = {"file": fn.name, "title": title, "note": args.note or "",
+            "source": "Wikimedia Commons", "source_url": page, "license_url": lic_url,
+            "artist": _strip_html((em.get("Artist") or {}).get("value", "")),
+            "license": lic, "sha256": sha, "sha256_16": sha[:16], "bytes": len(blob)}
+    items = [x for x in _load_manifest(d) if x.get("file") != fn.name]
+    if fn.exists():
+        if fn.read_bytes() != blob:
+            sys.exit("FAIL: existing image differs. Choose another output folder.")
+    else:
+        with fn.open("xb") as fp:
+            fp.write(blob)
+    _save_manifest(d, items + [info])
+    print("OK %dx%d %s %dKB | %s" % (width, height, fn.name, len(blob) // 1024, title))
+    if not lic or not info["artist"]:
+        print("WARN: verify missing credit information before embedding.")
 
 
 def cmd_manifest(args):
     d = os.path.abspath(os.path.dirname(args.out)) if os.path.dirname(args.out) else DEFAULT_DIR
-    src = os.path.join(d, MANIFEST)
-    items = json.load(io.open(src, encoding="utf-8")) if os.path.exists(src) else _load_manifest(DEFAULT_DIR)
-    lines = ["# 配图署名清单（Wikimedia Commons 实拍）", "",
-             "| 图 | 图注 | 作者 | 许可 |", "|---|---|---|---|"]
+    items = _load_manifest(d)
+    lines = ["# 配图署名清单（地点与许可须逐张复核）", "",
+             "| 文件 | 图注 | 作者 | 许可 | 原始页面 | 许可页面 |",
+             "|---|---|---|---|---|---|"]
     for x in items:
-        lines.append("| %s | %s | %s | %s |" % (x.get("file", ""), x.get("note", ""),
-                                                x.get("artist", "?"), x.get("license", "?")))
+        fields = [x.get(k) or "" for k in ("file", "note", "artist", "license", "source_url", "license_url")]
+        lines.append("| " + " | ".join(html.escape(t).replace("|", "&#124;").replace("\\n", " ") for t in fields) + " |")
     out = args.out if args.out.endswith(".md") else os.path.join(d, "署名清单.md")
-    io.open(out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    Path(out).write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("manifest md written:", out, "(%d images)" % len(items))
 
 
@@ -139,64 +233,59 @@ def cmd_embed(args):
     """v1.20 候选九批（v128，M9C 实证）：配图回填正式入口——只写 days[n].photos_html 一个字段。
     禁制作侧手写脚本整份覆盖 trip_data（M9C inject_photos 用旧数据覆盖已修数据=restore_fixes 全量重放案）。
     plan.json 形态: {"1": [{"file": "xxx.jpg", "cap": "图注（非实拍须含「（示意）」）}, ...], "2": [...]}
-    artist/license 自动从 images/manifest.json 补齐（fetch 时已登记）；宽高 PIL 实读（禁手填）。
+    artist/license 从 images/manifest.json 或本地方案补齐（fetch 时已登记）；宽高 PIL 实读（禁手填）。
     保障: 写前留底 .bak-embed-时间戳；写后深比对断言——除目标 photos_html 外零变化。"""
     data_p = os.path.abspath(args.data)
-    d = json.load(io.open(data_p, encoding="utf-8"))
+    d = json.loads(Path(data_p).read_text(encoding="utf-8-sig"))
+    # 署名前缀语言由数据 meta.lang 决定
+    _data_lang = (d.get("meta") or {}).get("lang", "zh")
     # v1.20 图像选项（schema §5d）：photo:false=配置声明本册无每日风景照片——embed 入口拦，
     # 防止照片被回填进关照片的册子（成品闸矛盾闸兜底，这里是源头拦）。
     if not (d.get("image_options") or {}).get("photo", True):
         print("FAIL: image_options.photo=false —— 本册配置声明无照片，embed 拒绝执行；如需照片改回 photo:true")
         sys.exit(1)
-    plan = json.load(io.open(os.path.abspath(args.plan), encoding="utf-8"))
+    plan = json.loads(Path(args.plan).read_text(encoding="utf-8-sig"))
     imgdir = os.path.abspath(args.out)
-    manifest = {x.get("file"): x for x in _load_manifest(imgdir)}
-    try:
-        from PIL import Image
-    except ImportError:
-        print("FAIL: PIL unavailable — py -m pip install pillow")
-        sys.exit(1)
+    if not isinstance(plan, dict) or not plan:
+        sys.exit("FAIL: empty or invalid photo plan")
+    records = _load_manifest(imgdir)
+    manifest = {x.get("file"): x for x in records}
+    if len(manifest) != len(records):
+        sys.exit("FAIL: duplicate photo manifest entries")
     per_day = {}
     for day_s, items in plan.items():
-        try:
-            n = int(day_s)
-        except ValueError:
-            print("FAIL: plan key %r 不是 day 数字" % day_s)
-            sys.exit(1)
-        if not (1 <= n <= len(d.get("days", []))):
-            print("FAIL: plan day %s 超出范围 (1..%d)" % (day_s, len(d.get("days", []))))
-            sys.exit(1)
-        if len(items) not in (2, 4):
-            print("FAIL: day %s 配 %d 张——配图对称律=每日 2 或 4 张，禁 3（.photos 两列网格）" % (n, len(items)))
-            sys.exit(1)
+        if not re.fullmatch(r"[1-9][0-9]*", day_s) or not isinstance(items, list):
+            sys.exit("FAIL: use one plan entry per day, numbered 1, 2, ...")
+        n = int(day_s)
+        if n > len(d.get("days", [])) or len(items) not in (2, 4):
+            sys.exit("FAIL: choose a valid trip day with 2 or 4 photos.")
         figs = []
         for it in items:
-            fn = os.path.join(imgdir, it["file"])
-            if not os.path.exists(fn):
-                print("FAIL: 图片不存在: %s（先 fetch 再 embed）" % it["file"])
-                sys.exit(1)
-            try:
-                im = Image.open(fn)
-                im.load()
-            except Exception as e:
-                print("FAIL: 图片损坏（PIL 校验不过）: %s — %s" % (it["file"], str(e)[:60]))
-                sys.exit(1)
-            w, h = im.size
-            meta = manifest.get(it["file"], {})
-            cap = it.get("cap") or meta.get("note") or ""
-            artist = meta.get("artist") or it.get("artist") or ""
-            lic = meta.get("license") or it.get("license") or ""
-            ext = "jpeg" if fn.lower().endswith((".jpg", ".jpeg")) else "png"
-            b64 = base64.b64encode(open(fn, "rb").read()).decode("ascii")
+            file = it.get("file", "")
+            target = (Path(imgdir) / file).resolve()
+            if not file or target.parent != Path(imgdir).resolve() or target.name != file or not target.is_file():
+                sys.exit("FAIL: choose a file in the image folder: %s" % file)
+            blob = target.read_bytes()
+            meta = manifest.get(file, {})
+            digest = hashlib.sha256(blob).hexdigest()
+            if (meta.get("sha256") and meta["sha256"] != digest) or (
+                    meta.get("sha256_16") and meta["sha256_16"] != digest[:16]):
+                sys.exit("FAIL: source file has changed. Recheck the credit: %s" % file)
+            ext, (w, h) = _image(blob)
+            cap = html.escape(str(it.get("cap") or meta.get("note") or "").strip())
+            if not cap:
+                sys.exit("FAIL: add a checked caption for " + file)
+            credit = _credit(meta, it, _data_lang == "en")
+            b64 = base64.b64encode(blob).decode("ascii")
             figs.append('<figure><img src="data:image/%s;base64,%s" alt="%s" width="%d" height="%d">'
-                        '<figcaption>%s · 图：%s / Wikimedia Commons · %s</figcaption></figure>'
-                        % (ext, b64, cap, w, h, cap, artist, lic))
+                        '<figcaption style="overflow-wrap:anywhere">%s · %s</figcaption></figure>'
+                        % (ext, b64, cap, w, h, cap, credit))
         per_day[n] = "\n".join(figs)
-    bak = data_p + ".bak-embed-" + time.strftime("%Y%m%d_%H%M%S")
+    bak = data_p + ".bak-embed-" + time.strftime("%Y%m%d_%H%M%S") + "-" + str(time.time_ns())
     shutil.copy2(data_p, bak)
-    before = json.load(io.open(data_p, encoding="utf-8"))
-    for n, html in per_day.items():
-        d["days"][n - 1]["photos_html"] = html
+    before = json.loads(Path(data_p).read_text(encoding="utf-8-sig"))
+    for n, fragment in per_day.items():
+        d["days"][n - 1]["photos_html"] = fragment
     # 深比对断言：预期态=写前数据仅替换目标 photos_html——任何其他字段变化=内部错误，拒绝落盘
     expected = copy.deepcopy(before)
     for i, dy in enumerate(expected.get("days", [])):
@@ -205,7 +294,7 @@ def cmd_embed(args):
     if expected != d:
         print("FAIL: 检测到 photos_html 之外的字段变化（内部错误）——未落盘，数据未动")
         sys.exit(1)
-    io.open(data_p, "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, indent=1))
+    _save_json(data_p, d)
     print("EMBED_OK: %d 天已更新 | 只写 photos_html（深比对断言过）| 留底 %s"
           % (len(per_day), os.path.basename(bak)))
 
