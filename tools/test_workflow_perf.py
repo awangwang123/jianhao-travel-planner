@@ -89,7 +89,7 @@ class WorkflowTest(unittest.TestCase):
             original = (ROOT/"fixtures"/"demo"/"demo_full.json").read_bytes()
             data.write_bytes(original)
             def invoke(cmd,*args,expected=(0,)):
-                r = subprocess.run([sys.executable, str(ROOT/"tools"/"workflow_perf.py"),
+                r = subprocess.run([sys.executable, "-X", "utf8", str(ROOT/"tools"/"workflow_perf.py"),
                                     cmd, str(run), *map(str,args)],
                                    capture_output=True, text=True, encoding="utf-8", timeout=90)
                 self.assertIn(r.returncode, expected, r.stdout+r.stderr)
@@ -166,6 +166,42 @@ class WorkReviewTest(unittest.TestCase):
             task_rows(dict(data, expenses=[dict(ref="m999")]))
         with self.assertRaises(ValueError):
             task_rows(dict(data, tickets=[dict(id="m001")]))
+
+
+    def test_session_bound_evidence(self):
+        from workflow_perf import group_queries, evidence_tasks
+        from datetime import datetime, timezone, timedelta
+        now = datetime(2030,1,1,tzinfo=timezone.utc)
+        opened = {"wall_ns":int((now.timestamp()-3600)*1e9)}
+        trip = {"meta":{"destination":"A","date_window":{"start":"2030-03-01","end":"2030-03-04"},
+                        "pax":{"adults":2}},"tickets":[{"id":"t1","name":"park"}]}
+        req = dict(query="location", ref="t1", kind="address", stable=True, product="main",
+                   travellers="two",source="https://example.org/place",visit_date="2030-03-02")
+        def check(proofs, work=None, ref=trip, session="one", start=opened):
+            rows = work or [req,req]
+            groups = group_queries(rows,trip["meta"]["date_window"]["start"],now.date())
+            return evidence_tasks(rows,groups,ref,session,start,now,proofs)
+        job, = check([])
+        self.assertEqual(job["numbers"], [1,2])
+        proof = dict(key=job["key"],confirmed=True,conflict=False,url=req["source"],
+                     checked_at=now.isoformat(),finding="address")
+        self.assertEqual(check([proof])[0]["status"],"reuse")
+        for change in (dict(url="x"), dict(confirmed=False), dict(conflict=True),dict(finding=" "),
+                       dict(checked_at=(now+timedelta(minutes=1)).isoformat()),
+                       dict(checked_at=(now-timedelta(hours=2)).isoformat()),dict(checked_at="bad")):
+            self.assertEqual(check([dict(proof,**change)])[0]["status"],"pending")
+        for option in (dict(session="two"),dict(start={"wall_ns":opened["wall_ns"]-1}),
+                       dict(ref=dict(trip,tickets=[dict(trip["tickets"][0],name="new park")])),
+                       dict(ref=dict(trip,meta=dict(trip["meta"],destination="B"))),
+                       dict(work=[dict(req,product="east")]),dict(work=[req,dict(req,conflict=True)])):
+            self.assertTrue(all(j["status"]=="pending" for j in check([proof],**option)))
+        self.assertEqual(check([proof,proof])[0]["status"],"pending")
+        for kind in ("live_price","weather","availability","open_now"):
+            row = dict(req,kind=kind)
+            self.assertEqual(len(check([proof],[row,row])),2)
+            self.assertNotIn("key",check([proof],[row])[0])
+        with self.assertRaises(ValueError):
+            check([proof],session="")
 
     def test_protect_plan_inputs(self):
         from workflow_perf import research_plan

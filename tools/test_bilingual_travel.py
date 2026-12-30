@@ -42,6 +42,28 @@ class Travel(unittest.TestCase):
     def save(self, d):
         self.source.write_text(json.dumps(d, ensure_ascii=False), encoding="utf8")
 
+
+    def test_date_and_fixed_language(self):
+        from gen_roadbook import checked_iso
+        for label in ("30 Dec 2026","December 30, 2026","2026年12月30日","2026/12/30","2026-12-30"):
+            self.assertEqual(checked_iso(label),"2026-12-30")
+        for bad in ("2026-02-29", "30/12/26", "2026-13-10", "today"):
+            with self.assertRaises(ValueError):
+                checked_iso(bad)
+        data = json.loads((ROOT / "fixtures/demo/demo_en.json").read_text(encoding="utf8"))
+        data["meta"].update(demo=False, checked_at_label="30 Dec 2026")
+        self.save(data)
+        rc = command("pipeline", "full", self.source, self.book)
+        self.assertEqual(rc.returncode,0,rc.stdout[-700:])
+        original = self.book.read_text(encoding="utf8")
+        self.assertIn("Info checked 2026-12-30",original)
+        self.assertNotIn("trigger.dataset.enlarge",original)
+        for problem in ("信息 2026年12月30日 实查", "Info checked 2026-12-29", "Info checked 2026-02-29"):
+            self.book.write_text(original.replace("Info checked 2026-12-30",problem),encoding="utf8")
+            rc = command("checklist",self.book)
+            self.assertNotEqual(rc.returncode,0,rc.stdout[-320:])
+            self.assertIn("侧栏",rc.stdout)
+
     def test_new_default_and_english(self):
         for lang in ["en", "zh"]:
             args = ["--lang", lang] if lang == "en" else []

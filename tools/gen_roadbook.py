@@ -134,7 +134,6 @@ LT_EN = {
 }
 _LT = dict(LT_ZH)
 _LANG = "zh"
-DEMO = False
 SKELETON_EN = [  # (zh, en) 骨架 body 固定文案替换表（渲染尾部应用；不改骨架资产与 CSS 指纹）
     ("跳到主要内容", "Skip to main content"),
     ("行程 ▾", "Itinerary ▾"),
@@ -171,14 +170,114 @@ SKELETON_EN = [  # (zh, en) 骨架 body 固定文案替换表（渲染尾部应�
     ("；图源 ", "; "),
     ("方案仅供参考——安全和开心，才是最重要的。", "This plan is a reference — stay safe and enjoy the trip. "),
 ]
-# demo 开关（meta.demo=true）：示例/演示数据的页脚声明=演示口径，不宣称已实查；
-# 真实制作（无 demo 键）且确有核查时才保留 verified 措辞——页面声明必须与实际证据一致
-SKELETON_EN_RE = [(re.compile(r"信息 (<b>)?([\d-]+)(</b>)?联网实查 · 未核实项已标注"),
-                   lambda m: ("Demo data — verify before use" if DEMO else
-                              "Info verified online %s; unverified items flagged" % m.group(2))),
-                  (re.compile(r"信息 (<b>)?([\d-]+)(</b>)?实查"),
-                   lambda m: ("Demo data · not survey-checked" if DEMO else
-                              "Info checked %s" % m.group(2)))]
+def checked_iso(label):
+    """接受常见英文月份、年月日、ISO 日期。模糊日期不得自动写成已核实。"""
+    from datetime import date
+    stamp = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})|(\d{4})/(\d{1,2})/(\d{1,2})|(\d{4})年(\d{1,2})月(\d{1,2})日", label)
+    if stamp:
+        return date(*[int(n) for n in stamp.groups() if n]).isoformat()
+    months = "january february march april may june july august september october november december".split()
+    names = {alias: n for n, m in enumerate(months, 1) for alias in (m, m[:3])}
+    names["sept"] = 9
+    stamp = re.fullmatch(r"(?:(\d{1,2})\s+([a-z]+)\.?|([a-z]+)\.?\s+(\d{1,2}),?)\s+(\d{4})", label.lower())
+    if stamp:
+        m = names.get(stamp[2] or stamp[3])
+        if m:
+            return date(int(stamp[5]), m, int(stamp[1] or stamp[4])).isoformat()
+    raise ValueError("meta.checked_at_label 请填真实核查日 YYYY-MM-DD，未核查时留空")
+
+
+# 只为实际导览图启用。对话框临时借用原节点，关掉后恢复原位和样式。
+MAP_VIEWER = r"""
+(function(){
+  const maps = Array.from(document.querySelectorAll('main svg.zoomable'));
+  if (!maps.length || !window.HTMLDialogElement || !HTMLDialogElement.prototype.showModal) return;
+  const en = document.documentElement.lang.startsWith('en');
+  const name = en ? 'Enlarge map' : '放大导览图';
+  const viewer = document.createElement('dialog');
+  viewer.id = 'mapViewer';
+  viewer.setAttribute('aria-label',name);
+  viewer.style.cssText = 'margin:auto;padding:0;max-width:none;max-height:none;width:min(96vw,1250px);height:min(88vh,1020px);height:min(88dvh,1020px);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 0 0 140vmax #10231c9c;overflow:hidden';
+  const bar = document.createElement('div'), pan = document.createElement('div');
+  bar.style.cssText = 'display:flex;align-items:center;gap:5px;padding:8px;justify-content:flex-end';
+  const label = document.createElement('b');
+  label.style.cssText = 'font:600 15px/1.25 system-ui;margin-right:auto;overflow-wrap:anywhere';
+  bar.append(label);
+  pan.tabIndex = 0;
+  pan.setAttribute('aria-label',en ? 'Scroll to explore the map' : '可上下左右滑动地图');
+  pan.style.cssText = 'overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y pinch-zoom;outline-offset:-3px';
+  viewer.append(bar,pan);
+  document.body.append(viewer);
+  function button(text,desc){
+    const b=document.createElement('button');
+    b.type='button';b.textContent=text;b.className='tbtn';b.setAttribute('aria-label',desc);
+    b.style.cssText='min-height:44px;min-width:44px;font:600 15px/1.25 system-ui;padding:6px 10px;flex-shrink:0;cursor:pointer';
+    return b;
+  }
+  const minus=button('−',en?'Zoom out':'缩小'), plus=button('+',en?'Zoom in':'放大');
+  const close=button(en?'Close':'关闭',en?'Close map':'关闭导览图');
+  close.autofocus=true;
+  bar.append(minus,plus,close);
+  let current=null, ratio=1;
+  function size(initial=false){
+    if(!current)return;
+    const svg=current.svg;
+    const x=initial ? 0.5 : (pan.scrollLeft+pan.clientWidth/2)/pan.scrollWidth;
+    const y=initial ? 0.5 : (pan.scrollTop+pan.clientHeight/2)/pan.scrollHeight;
+    pan.style.height=Math.max(80,viewer.clientHeight-bar.offsetHeight)+'px';
+    const width=Math.max(pan.clientWidth,Math.max(svg.viewBox.baseVal.width,pan.clientWidth,900)*ratio);
+    svg.style.cssText='display:block;max-width:none;max-height:none;margin:auto;height:auto;width:'+width+'px;cursor:default';
+    pan.scrollLeft=x*pan.scrollWidth-pan.clientWidth/2;
+    pan.scrollTop=y*pan.scrollHeight-pan.clientHeight/2;
+    minus.disabled=ratio<=.5 || width<=pan.clientWidth;
+    plus.disabled=ratio>=3;
+  }
+  minus.onclick=()=>{ratio=Math.max(.5,ratio/1.5);size();};
+  plus.onclick=()=>{ratio=Math.min(3,ratio*1.5);size();};
+  close.onclick=()=>viewer.close();
+  window.addEventListener('resize',()=>size());
+  viewer.addEventListener('close',()=>{
+    if(!current)return;
+    const {svg,style,spacer,trigger,scroll}=current;
+    if(style===null)svg.removeAttribute('style');else svg.setAttribute('style',style);
+    spacer.replaceWith(svg);
+    document.documentElement.style.overflow=scroll;
+    trigger.setAttribute('aria-expanded','false');
+    trigger.focus({preventScroll:true});
+    current=null;
+  });
+  maps.forEach((svg,i)=>{
+    const id=svg.closest('section')?.id||'';
+    const title=/^day\d+$/.test(id)?(en?'Day '+id.slice(3):'第 '+id.slice(3)+' 天'):(en?'Overview':'总览');
+    const trigger=button(name+' ↗',name+' · '+title);
+    trigger.dataset.enlarge=String(i);
+    trigger.setAttribute('aria-haspopup','dialog');
+    trigger.setAttribute('aria-controls',viewer.id);
+    trigger.setAttribute('aria-expanded','false');
+    trigger.style.cssText+=';display:block;margin:6px auto 12px;background:var(--accent);color:var(--on-accent);padding:8px 16px';
+    svg.style.height="auto";
+    svg.style.cursor='zoom-in';
+    svg.after(trigger);
+    function open(){
+      if(current)return;
+      const spacer=document.createElement('div'),rect=svg.getBoundingClientRect();
+      spacer.style.cssText='width:'+rect.width+'px;height:'+rect.height+'px;margin:'+getComputedStyle(svg).margin;
+      current={svg,trigger,spacer,style:svg.getAttribute('style'),scroll:document.documentElement.style.overflow};
+      svg.replaceWith(spacer);
+      pan.append(svg);
+      label.textContent=title;
+      ratio=1;
+      viewer.showModal();
+      document.documentElement.style.overflow='hidden';
+      trigger.setAttribute('aria-expanded','true');
+      size(true);
+    }
+    trigger.onclick=open;
+    svg.addEventListener('click',open);
+  });
+})();
+"""
+
 SKELETON_EN_DAY = re.compile(r"第 (\d+) 天( ·)?")  # 第 N 天[·主题] → Day N
 
 SKELETON = os.path.join(ROOT, "assets", "路书_基准骨架.html")  # 发布包版：骨架随包分发（包内 assets/），不依赖本机 skill 安装
@@ -207,10 +306,6 @@ def _skeleton_en_replace(h, data):
     for zh, en in SKELETON_EN:
         h = h.replace(zh, en)
     h = SKELETON_EN_DAY.sub(lambda m: "Day %s%s" % (m.group(1), m.group(2) or ""), h)
-    # v1.20-en：页脚声明按 demo 开关分流——演示数据不宣称已实查
-    # （页面声明必须与实际核查证据一致；没有对应实查证据就不能保留「已实查」措辞）
-    for pat, fn in SKELETON_EN_RE:
-        h = pat.sub(fn, h)
     return h
 
 
@@ -944,11 +1039,10 @@ def main():
     data, h, pin, css_text = load()
     base_html = h  # 字符串不可变；后面 h = h.replace 不会改到这份基准
     # v1.20-en：语言装填必须在渲染前（T 决定全部注入文案）；写文件前只做骨架 chrome 替换
-    global DEMO, _LANG
+    global _LANG
     _LANG = (data.get("meta") or {}).get("lang", "zh")
     _LT.clear()
     _LT.update(LT_ZH)
-    DEMO = bool((data.get("meta") or {}).get("demo", False))
     if _LANG not in ("en", "zh", "zh-CN"):
         raise ValueError("meta.lang 请使用 en 或 zh")
     if _LANG == "en":
@@ -1035,6 +1129,14 @@ def main():
         notice = "虚构示范 · 不供实际出游" if m.get("demo") is True else "未提供查证日期 · 出行前请核实"
         h = h.replace("信息 【实查日期】联网实查 · 未核实项已标注", notice)
         h = h.replace("信息 【实查日期】实查", notice)
+    elif _LANG == "en":
+        try:
+            iso = checked_iso(checked_label)
+        except ValueError as exc:
+            raise ValueError("meta.checked_at_label 请填有效核查日期 YYYY-MM-DD，未核查时留空") from exc
+        h = h.replace("信息 【实查日期】联网实查 · 未核实项已标注",
+                      "Info verified online %s; unverified items flagged" % iso)
+        h = h.replace("信息 【实查日期】实查", "Info checked " + iso)
     else:
         h = h.replace("【实查日期】", esc(checked_label))
     h = h.replace("【人数结构】", _LT["people"] % party_size)
@@ -1125,6 +1227,14 @@ def main():
     if B.get("base_title"):
         h = re.sub(r'<title>.*?</title>', lambda m: B["base_title"], h, count=1, flags=re.S)
     # 内容只替换 section 正文。.pp 已收进骨架 CSS，这里不再追加 style，也不改那一块。
+    if (data.get("image_options") or {}).get("map", True) and re.search(
+            r"""<svg[^>]+class=['"]zoomable['"]""", h):
+        # 放入既有主脚本，不增加第四段脚本，不改变 CSS 和无地图版输出。
+        marker = h.find("var TRIP = ")
+        end = h.find("</script>", marker)
+        if min(marker, end) < 0:
+            raise ValueError("导览图缺少主脚本，请使用当前骨架重新生成")
+        h = h[:end] + MAP_VIEWER + h[end:]
     got_css = css_of(h)
     got_fp = fingerprint_text(got_css)
     if got_css != css_text or got_fp != pin["css_fingerprint"]:

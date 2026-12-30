@@ -400,6 +400,8 @@ def group_queries(requests, departure, today):
     except (ValueError, TypeError):
         distant = False
     groups = {}
+    conflicts = [(x.get("ref"), x.get("kind")) for x in requests
+                 if isinstance(x, dict) and x.get("conflict", False) is not False]
     for i, row in enumerate(requests, 1):
         if not isinstance(row, dict) or not isinstance(row.get("query"), str) or not row["query"].strip():
             raise ValueError("第 %d 条须有查询内容 query" % i)
@@ -411,8 +413,9 @@ def group_queries(requests, departure, today):
         except (ValueError, TypeError):
             date_ok = False
         # 新增的限制字段也参与比较，避免误合套餐、渠道、语言或出发时段。
-        if (date_ok and row.get("kind") in ("address", "ticket_terms", "facility")
-                and row.get("stable") is True and not row.get("conflict")
+        if (date_ok and (row.get("ref"), row.get("kind")) not in conflicts
+                and row.get("kind") in ("address", "ticket_terms", "facility")
+                and row.get("stable") is True
                 and all(isinstance(row.get(k), str) and row[k].strip() for k in fields)):
             key = ("same", json.dumps(row, sort_keys=True))
         groups.setdefault(key, []).append(i)
@@ -423,10 +426,68 @@ def md_text(value):
     return re.sub(r"[\[\]<>|*^\x60\\]", " ", " ".join(str(value).split()))[:150]
 
 
-def research_plan(folder, data, requests=None):
+def evidence_tasks(work, groups, trip, session, started, now, evidence):
+    """按本册、本轮、具体对象和精确条件找证据，不用相似名称命中。"""
+    from urllib.parse import urlsplit
+    if not isinstance(evidence, list) or any(not isinstance(e, dict) for e in evidence):
+        raise ValueError("核查证据须为对象数组")
+    if evidence and (not session.strip() or not started):
+        raise ValueError("复用须指定同一次核查的 --session 及计时目录")
+    items = {item["id"]: item for t in ("tickets","stays","meals","flights","transports","misc")
+             for item in trip.get(t) or []}
+    meta = trip.get("meta") or {}
+    window = meta.get("date_window") or {}
+    for i, req in enumerate(work, 1):
+        if "ref" in req and req["ref"] not in items:
+            raise ValueError("第 %d 条查询的业务编号不存在" % i)
+    blocked = {(x.get("ref"), x.get("kind")) for x in work if x.get("conflict", False) is not False}
+    queue = []
+    for group in groups:
+        req = work[group[0]-1]
+        ref = req.get("ref")
+        job = {"numbers": group, "ref": ref, "query": req["query"], "status": "pending"}
+        queue.append(job)
+        if not (ref and started and session.strip() and meta.get("destination") and window.get("end")
+                and (ref,req.get("kind")) not in blocked and
+                group_queries([req, req], window.get("start"), now.date()) == [[1,2]]):
+            continue
+        try:
+            if date.fromisoformat(req["visit_date"]) > date.fromisoformat(window["end"]):
+                continue
+        except (ValueError,TypeError):
+            continue
+        # 只有指定原文网址才自动匹配，来源简称可以分组但须人工复查。
+        url = req["source"]
+        parts = urlsplit(url)
+        if parts.scheme not in ("http","https") or not parts.hostname or parts.username or parts.password:
+            continue
+        scope = dict(session=session, opened=started, city=meta["destination"], period=window,
+                     pax=meta.get("pax"), subject=items[ref], request=req)
+        k = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
+        job["key"] = k
+        job["url"] = url
+        candidates = [e for e in evidence if e.get("key") == k]
+        if len(candidates) != 1:
+            continue
+        e = candidates[0]
+        if (e.get("url") != url or e.get("conflict") is not False or e.get("confirmed") is not True
+                or not isinstance(e.get("finding"),str) or not e["finding"].strip()):
+            continue
+        try:
+            seen = datetime.fromisoformat(e["checked_at"].replace("Z","+00:00"))
+            age = (now - seen).total_seconds()
+            if not (0 <= age < 86400 and seen.timestamp() >= started["wall_ns"]/1e9):
+                continue
+        except (KeyError, ValueError, TypeError, AttributeError, OverflowError, OSError):
+            continue
+        job.update(status="reuse", finding=e["finding"], checked_at=e["checked_at"])
+    return queue
+
+
+def research_plan(folder, data, requests=None, evidence=None, session="", started=None):
     # 防止把当前输入或查询清单用生成结果覆盖。
     for path in (folder / "research-plan.json", folder / "research-plan.md"):
-        if path.is_symlink() or (path.exists() and any(p and path.samefile(p) for p in (data, requests))):
+        if path.is_symlink() or (path.exists() and any(p and path.samefile(p) for p in (data, requests, evidence))):
             raise ValueError("核查清单须与原始输入分开存放")
     payload = data.read_bytes()
     trip = json.loads(payload)
@@ -435,7 +496,13 @@ def research_plan(folder, data, requests=None):
     work = json.loads(raw) if requests else []
     departure = ((trip.get("meta") or {}).get("date_window") or {}).get("start")
     groups = group_queries(work, departure, date.today())
-    plan = {"records": rows, "requests": len(work), "groups": groups, "input_sha256": hashlib.sha256(payload).hexdigest(),
+    proof = evidence.read_bytes() if evidence else None
+    queue = evidence_tasks(work, groups, trip, session, started, datetime.now().astimezone(),
+                           json.loads(proof) if evidence else [])
+    pending = [job["numbers"][0] for job in queue if job["status"] == "pending"]
+    plan = {"jobs": queue, "pending": pending, "reused": len(queue) - len(pending),
+            "evidence_sha256": hashlib.sha256(proof).hexdigest() if evidence else None,
+            "records": rows, "requests": len(work), "groups": groups, "input_sha256": hashlib.sha256(payload).hexdigest(),
             "requests_sha256": hashlib.sha256(raw).hexdigest() if requests else None}
     text = ["# 本批核查分工", "", "这里只列待查任务。每个编号指定一名核验者，各使用处共用查证记录。"
             "同一地点的不同日期、时段、人群、票种和渠道分别核实。交叉验证、实时核查及逐张验图照常。",
@@ -446,8 +513,16 @@ def research_plan(folder, data, requests=None):
     if work:
         text.extend(["", "## 查询顺序", "", "本批 %d 条待查请求，分为 %d 组。按原清单序号执行，不计为已发出的查询。" %
                      (len(work), len(groups))])
-        for group in groups:
+        text.append("可引用本轮证据 %d 组，待查 %d 组。不得据此推定事实无误或记录查询次数。" %
+                    (plan["reused"],len(pending)))
+        for job in queue:
+            group = job["numbers"]
             first = work[group[0] - 1]
+            if job["status"] == "reuse":
+                text.append("- 第 %s 条　%s　沿用本轮已核证据　%s　%s　%s" % (
+                    "、".join(map(str,group)),md_text(job["ref"]),md_text(job["finding"]),
+                    md_text(job["url"]),md_text(job["checked_at"])))
+                continue
             text.append("- 第 %s 条　%s　%s" % ("、".join(map(str, group)), md_text(first["query"]),
                                               md_text(first.get("source", ""))))
     atomic_json(folder / "research-plan.json", plan)
@@ -690,6 +765,8 @@ def main(argv=None):
     x = sub("research-plan")
     x.add_argument("data", type=Path)
     x.add_argument("--requests", type=Path)
+    x.add_argument("--session", default="", help="本次核查的会话代号。另一次会话须换新代号")
+    x.add_argument("--verified", type=Path, help="本次人工核准证据文件，不传时不复用")
     x = sub("pipeline")
     x.add_argument("--previous", type=Path, action="append")
     x.add_argument("data", type=Path)
@@ -736,7 +813,7 @@ def main(argv=None):
                                         a.previous[0] if a.previous else None)
             elif a.cmd == "research-plan":
                 active(state)
-                research_plan(folder, a.data, a.requests)
+                research_plan(folder, a.data, a.requests, a.verified, a.session, state["opened"])
                 return 0
             if a.cmd != "report":
                 atomic_json(folder / STATE, state)

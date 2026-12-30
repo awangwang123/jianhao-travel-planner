@@ -517,7 +517,52 @@ if day_secs and no_jw:
 for no, body in enumerate(day_secs, 1):
     if re.search(r"(?:\|\s*Time:\s*\|\s*Shot:|｜时段：\s*｜拍法：)", body):
         mor.append(("第%d天机位时刻空白" % no, "检查机位的 slot_ref 与行程时刻"))
+def english_frame_issues(page):
+    # 限定界面区域和固定措辞。保留正文、地名、作者名和给当地人看的中文。
+    import html
+    clean = re.sub(r"<!--.*?-->|<(script|style)\b[^>]*>.*?</\1>", "", page, flags=re.I | re.S)
+    def plain(part):
+        return " ".join(html.unescape(re.sub(r"<[^>]*>", " ", part)).split())
+    illegal = []
+    head, _, body = clean.partition('<main')
+    footer = re.findall(r"<footer\b[^>]*>(.*?)</footer>", body, re.S | re.I)
+    side = re.findall(r'<div\b[^>]*class=["\']side-foot["\'][^>]*>(.*?)</div>', head, re.S)
+    ui = plain(head) + " " + plain(" ".join(footer))
+    if re.search(r"联网实查|信息\s*.{0,45}实查|未核实项已标注|【实查日期】|未提供查证日期|虚构示范|"
+                 r"本地单文件|断网可打开|按天跳转|跳到主要内容|全册目录|阅读工具|行程直达|"
+                 r"配图来源与授权|方案仅供参考|动线为示意图", ui):
+        illegal.append("导航、侧栏或页脚残留中文系统文案")
+    if re.search(r'(?:aria-label|title)=["\'](?:关闭目录|字号调[大小]|页面导航|回到顶部|打印这份路书|行程直达)["\']', clean):
+        illegal.append("英文阅读工具仍有中文标签")
+    if len(side) == len(footer) == 1:
+        def verification(text):
+            if "Demo data" in text:
+                return "demo"
+            if "No check date supplied" in text:
+                return "unknown"
+            found = re.search(r"Info (?:verified online|checked) (\d{4}-\d\d-\d\d)\b", text)
+            if found:
+                from datetime import date
+                try:
+                    return date.fromisoformat(found[1])
+                except ValueError:
+                    pass
+        checked = verification(plain(side[0]))
+        if not checked or checked != verification(plain(footer[0])):
+            illegal.append("侧栏和页脚的核查日期或演示声明不一致")
+    else:
+        illegal.append("缺少唯一的侧栏或页脚核查声明")
+    if any(re.search(r"(?:^|·)\s*图[：:]", plain(c)) for c in re.findall(
+            r"<figcaption\b[^>]*>(.*?)</figcaption>", body, re.S | re.I)):
+        illegal.append("照片署名仍为中文前缀")
+    if re.search(r"(?:今日速览|今日一览|今日备选|每人合计|最大开支|估算金额|备选不计入|"
+                 r"时刻由行程推算|空心点为示意)", plain(body)):
+        illegal.append("英文摘要、预算或地图说明残留中文界面词")
+    return illegal
+
+
 if is_english:
+    mor.extend((x, "检查英文界面和日期，不改中文地名或问路卡") for x in english_frame_issues(t))
     if not re.search(r'<html[^>]*\blang=["\']en(?:-[\w-]+)?["\']', t, re.I):
         mor.append(("英文页面语言错误", "请从 meta.lang=en 重新生成"))
     for key, label in (("overview","Overview"),("drive","Route"),("cost","Budget"),("eat","Food")):
@@ -574,6 +619,97 @@ else:
 
 # ---------- 8. 视觉项（可选） ----------
 REVIEW = "--review" in sys.argv
+def check_controls(pg, inspect_layout):
+    """用真实点击检测原图、放大、复原、字号和目录跳转。静态截图不能替代。"""
+    name = "阅读工具"
+    issues = []
+    logs = {"maps": 0}
+    mobile = pg.viewport_size["width"] <= 768
+    pg.set_default_timeout(1900)
+    def press(control):
+        if mobile:
+            control.tap()
+        else:
+            control.click()
+    def require(ok, detail):
+        if not ok:
+            raise ValueError(detail)
+    try:
+        pg.bring_to_front()
+        menu = pg.locator("#mtnTocMenu")
+        def toggle_font(which):
+            if mobile:
+                press(pg.locator("#mtnTocBtn"))
+                require(menu.is_visible(), "目录未打开")
+            press(pg.locator(which))
+            if mobile:
+                press(menu.locator(".mtn-close"))
+                menu.wait_for(state="hidden")
+        def size():
+            return pg.evaluate("parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs'))")
+        old = size()
+        toggle_font("#fontInc")
+        require(size() > old, "字号按钮无效")
+        wider = pg.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        if wider > 0:
+            issues.append("大字号溢出%dpx" % wider)
+        issues.extend("大字号"+v for v in pg.evaluate(inspect_layout))
+        toggle_font("#fontDec")
+        require(size() == old, "字号未复原")
+        logs["font"] = True
+        count = pg.locator("main svg.zoomable").count()
+        triggers = pg.locator("button[data-enlarge]")
+        require(count == triggers.count(), "地图与放大入口数不一致")
+        for i in range(count):
+            name = "地图%d" % (i+1)
+            trigger = triggers.nth(i)
+            svg = pg.locator("main svg.zoomable").nth(i)
+            original = svg.element_handle()
+            # 两种入口均应可达。窄屏走点击地图，桌面走显式按钮。
+            press(svg if pg.viewport_size["width"] in (390, 768) else trigger)
+            viewer = pg.locator("#mapViewer[open]")
+            viewer.wait_for(state="visible")
+            require(viewer.evaluate("(d,node)=>d.querySelector('svg')===node",original), "未使用原图")
+            require(viewer.evaluate("""d=>{
+                const r=d.getBoundingClientRect(), p=d.lastElementChild;
+                const width=d.querySelector("svg").getBoundingClientRect().width;
+                if(r.left<-.5||r.top<-.5||r.right>innerWidth+.5||r.bottom>innerHeight+.5||
+                   width<899||d.scrollWidth>d.clientWidth+1||p.clientHeight<60)return false;
+                if(p.scrollWidth>p.clientWidth+1){p.scrollLeft=0;p.scrollLeft=48;return p.scrollLeft>0;}
+                return innerWidth>=900;
+            }"""), "弹窗越界或不能移动")
+            w0 = original.evaluate("el=>el.getBoundingClientRect().width")
+            press(viewer.locator("button").nth(1))
+            require(original.evaluate("el=>el.getBoundingClientRect().width") > w0, "无法放大")
+            press(viewer.locator("button").first)
+            require(abs(original.evaluate("el=>el.getBoundingClientRect().width")-w0)<1, "无法缩回")
+            press(viewer.locator("button").last)
+            viewer.wait_for(state="hidden")
+            pg.wait_for_function("i=>document.querySelectorAll('main svg.zoomable')[i]?.nextElementSibling?.dataset.enlarge===String(i)",arg=i)
+            require(svg.evaluate("(el,src)=>el===src",original), "原图未复位")
+            original.dispose()
+            logs["maps"] += 1
+        if mobile:
+            name = "手机目录"
+            press(pg.locator("#mtnTocBtn"))
+            press(menu.locator('a[href="#cost"]').first)
+            menu.wait_for(state="hidden")
+            pg.wait_for_function("""()=>{
+              const a=document.querySelector('#cost h2').getBoundingClientRect(),
+                b=document.querySelector('#mtopnav').getBoundingClientRect();
+              if(a.top<b.bottom-1||a.bottom>innerHeight)return false;
+              const mid=document.elementFromPoint(a.left+a.width/2,a.top+a.height/2);
+              return !!mid?.closest('#cost');
+            }""")
+            logs["navigation"] = True
+    except Exception as exc:
+        issues.append(name + "交互失败 " + str(exc).splitlines()[0][:95])
+    finally:
+        pg.set_default_timeout(30000)
+        pg.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+    return issues,logs
+
+
 if VISUAL and REVIEW and any(result[0] == "FAIL" for result in results):
     # 计时流程中确定退回的草稿无需启动浏览器；修正后仍须全项复验。
     results.append(("SKIP", "视觉项", "前置成品检查失败，修正后重跑"))
@@ -587,7 +723,7 @@ elif VISUAL:
             url = Path(PATH).resolve().as_uri()
             views = []
             for w, h, tag in [(1280, 900, "桌面1280"), (768, 1024, "平板768"), (390, 844, "手机390"), (320, 568, "小屏320")]:
-                pg = browser.new_page(viewport={"width": w, "height": h})
+                pg = browser.new_page(viewport={"width": w, "height": h}, has_touch=w<=768, offline=True)
                 errs = []
                 pg.on("pageerror", lambda e, target=errs: target.append(str(e)))
                 pg.goto(url, wait_until="domcontentloaded", timeout=30000)
@@ -646,12 +782,15 @@ elif VISUAL:
             for pg, tag, errs in views:
                 ov = pg.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
                 problems = pg.evaluate(inspect_layout)
+                if review and pg.viewport_size["width"] in (390, 1280):
+                    pg.screenshot(path=str(review / ("%s.png" % pg.viewport_size["width"])))
+                extra, clicks = check_controls(pg, inspect_layout)
+                problems.extend(extra)
                 if errs or ov > 0 or problems:
                     addf(f"{tag}视口", f"JS错{len(errs)} 溢出{ov}px " + "，".join(problems))
                 else:
-                    addp(f"{tag}视口", "0 错 0 溢出，表头、导览图文字、阅读工具检查通过")
-                if review and pg.viewport_size["width"] in (390, 1280):
-                    pg.screenshot(path=str(review / ("%s.png" % pg.viewport_size["width"])))
+                    addp(f"{tag}视口", "0 错 0 溢出，表头、导览图文字、阅读工具检查通过，字号复原，"
+                         + ("目录跳转，" if clicks.get("navigation") else "") + "地图交互 %d 张" % clicks["maps"])
                 if pg != views[0][0]:
                     pg.close()
             # 桌面已加载并完成布局检查，继续滚到底验证每张图片，避免第二次打开同一网页。

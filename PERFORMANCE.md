@@ -133,6 +133,18 @@ py tools/workflow_perf.py research-plan perf-runs/R001 pkg_work/trip_data.json -
 - 读取本次目录里的 `research-plan.md` 分工，原始请求序号和输入校验值保存在 `research-plan.json`。同店不同餐分别保留。正文里没有编号的内容还须人工查找。重跑会更新该目录的清单。
 - 只对**同批次、全部字段相同**的稳定地址、票种规则或设施请求（`address`、`ticket_terms`、`facility`）合并分工。须明确填写 `stable: true` 和上例各字段。出发日不明、出发前七天内、来源冲突（填 `conflict: true`）、实时余票、实际营业状态、天气和价格都单独查。不同来源应各留一条。
 - 清单不会访问网页或沿用历史答案。复用事实须在同一会话、同日期、同票种、同人群下有当次已核验的来源和时戳，跨会话、超过 24 小时或条件变化须重查。分组数不得填入实际查询计数。
+
+**同一册内的证据复用**。计时开始后给本次核查起一个唯一代号。对有业务编号的稳定项，在上例中增加 `ref`（例如本册实际存在的 `t001`），把 `source` 写成实际查阅的原文完整网址。以下两步使用同一计时目录和代号。
+
+```text
+py tools/workflow_perf.py research-plan perf-runs/R001 pkg_work/trip_data.json --requests pkg_work/requests.json --session run01
+py tools/workflow_perf.py research-plan perf-runs/R001 pkg_work/trip_data.json --requests pkg_work/requests.json --session run01 --verified pkg_work/verified.json
+```
+
+第一步从 `jobs` 取待查项。人工核实原文并保存单独的 JSON 数组，每条包含 `key`（第一步返回的值）、`url`（同一原文网址）、`finding`（原文支持的具体结论）、`checked_at`（带时区的实际核查时间）、`confirmed`（确认属实才填 true）和 `conflict`（存在冲突填 true）。没有凭据就不填。第二步只对 `pending` 中的原列表序号继续查（从 1 开始），`reuse` 项仍要复看来源和适用范围。有冲突的同一项须在请求中也标明。重复凭据、超时、核查条件改变或缺少有效编号都不复用。工具只整理证据，不会访问网页、判断原文真伪或修改行程。
+
+**交互验收**。地图生成后使用现有 SVG 和内嵌底图，点击地图或放大按钮可查看，关闭会把同一张图放回。不要再写一套全屏图。`--visual` 用四种屏宽实测字号、导览图放大缩小、关闭还原和手机目录。静态检查单独核对英文界面、照片署名及侧栏和页脚的声明。`meta.checked_at_label` 建议用 `YYYY-MM-DD`，也接受真实英文月份日期。未核查留空，演示册标明 `meta.demo`。这些检查不能替代逐张验图和事实核查。
+
 - 改动行程先保留上一份确认数据，在 `mechanical` 阶段运行下例。`--previous` 用于对照改稿前数据，仍按实际需求另加 `--require-change` 等原有检查参数。
 
 ```text
