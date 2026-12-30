@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 """pipeline.py —— v1.2 统一制作入口（任务书④：整合制作入口+自动计时，替代每册临时写脚本）
 用法:
-  py tools/pipeline.py full <trip_data.json> <输出.html> [--visual] [--require-change] [--require-slow-walk] [--timings-json <新文件.json>]
+  py tools/pipeline.py full <trip_data.json> <输出.html> [--visual] [--previous <旧数据.json>] [--require-change] [--require-slow-walk] [--timings-json <新文件.json>]
       全链: validate → route_map(有 map_spec 且 map:true 时出图回写数据) → gen → apply_routes(有 routes 时)
-            → consistency 版式闸（不过就停，并删掉输出）→ checklist
+            → consistency 版式闸 → checklist（全部通过才替换目标网页）
       自动计时（本次记录落 timer_records.jsonl），各环节失败即停并报环节名
       v1.20 三批（11-05 复核）：地图工具接入正式入口——改行程后同一入口重跑，地图随数据同步，
       不再允许「手动跑 route_map 把结果算作入口完成」；审计失败(孤儿时刻/出界)即停链。
   py tools/pipeline.py check <成品.html>            # 只跑 checklist
-  py tools/pipeline.py validate <trip_data.json>    # 只跑数据闸
+  py tools/pipeline.py validate <trip_data.json> [--previous <旧数据.json>]    # 只跑数据闸
+  py tools/pipeline.py outline <trip_data.json> [--previous <旧数据.json>]     # 先查联动再试算
 各环节输出原文直通（失败原文可直接贴给用户）。"""
 import io
 import json
@@ -53,9 +54,13 @@ def run(step, cmd, must_fail_keywords=(), delete_on_fail=None, timing=None, step
             if m:
                 rec["checklist"] = dict(zip(("items", "fail", "warn", "skip"), map(int, m.groups())))
                 skips = re.findall(r"\[SKIP\] ([^|\n]+) \| ([^\n]+)", out)
-                rec["checklist"]["config_skips"] = [name.strip() for name, detail in skips
-                    if "配置声明" in detail and name.strip() in
-                    ("图像选项", "动线图出界", "导览图真底图", "配图对称律")]
+                # 图渲染只有在浏览器确认主动关闭且无残留时才标为不适用。缺浏览器或未跑视觉仍算漏检。
+                config = ("图像选项", "动线图出界", "导览图真底图", "配图对称律")
+                rec["checklist"]["config_skips"] = [
+                    name.strip() for name, detail in skips
+                    if ("配置声明" in detail and name.strip() in config)
+                    or (name.strip() == "图渲染" and detail.strip() == "不适用（本册关闭照片且无照片残留）")
+                ]
                 rec["checklist"]["unverified_skip"] = max(
                     0, rec["checklist"]["skip"] - len(rec["checklist"]["config_skips"]))
                 rec["checklist"]["skip_details"] = [name.strip() + " | " + detail for name, detail in skips]
@@ -158,7 +163,7 @@ def main():
     mode = sys.argv[1]
     gate_check()  # v128：入口自检——解包损坏开跑即拦
     if mode == "validate":
-        run("数据校验", [PY, os.path.join(HERE, "validate_trip_data.py"), sys.argv[2]])
+        run("数据校验", [PY, os.path.join(HERE, "validate_trip_data.py")] + sys.argv[2:])
         return
     if mode == "check":
         args = [PY, os.path.join(HERE, "checklist.py"), sys.argv[2]] + (["--visual"] if "--visual" in sys.argv else [])
@@ -168,6 +173,15 @@ def main():
         print(__doc__)
         sys.exit(2)
     data, out_html = sys.argv[2], sys.argv[3]
+    from itinerary_change import previous_path
+    try:
+        previous = previous_path(sys.argv[4:], data, out_html, out_html + ".交付摘要.md")
+        if os.path.realpath(data) in (os.path.realpath(out_html), os.path.realpath(out_html + ".交付摘要.md")):
+            raise ValueError("数据文件与输出文件须分开")
+    except (ValueError, OSError) as exc:
+        print("[FAIL] V34", exc)
+        sys.exit(2)
+    previous_args = ["--previous", previous] if previous else []
     import timer as timer_mod
     timing_path = None
     if "--timings-json" in sys.argv[4:]:
@@ -202,7 +216,7 @@ def main():
     budget_file = os.path.join(budget_tmp.name, "ledger.json")
     try:
         _, d1 = full_run("validate", "① 数据闸", [PY, os.path.join(HERE, "validate_trip_data.py"), data,
-                                  "--strict-budget", "--budget-out", budget_file] + revision_args + slow_args)
+                                  "--strict-budget", "--budget-out", budget_file] + revision_args + slow_args + previous_args)
         steps.append(("数据闸", d1))
         # v1.20 图像选项（schema §5d）：map:false 跳过地图生成步（配置声明，非偷跑——
         # 数据闸 V27 已拦「声明关图却带 map_spec」矛盾），渲染出的成品无导览图，
@@ -217,30 +231,34 @@ def main():
             timings.append({"step": "map", "label": "② 地图生成 route_map",
                             "seconds": None, "status": "config_skipped", "returncode": None})
             print("⏭ ② 地图生成跳过——image_options.map=false（配置声明）")
-        _, d3 = full_run("render", "③ 渲染 gen", [PY, os.path.join(HERE, "gen_roadbook.py"), data, out_html])
-        steps.append(("渲染 gen", d3))
-        routes_info, d4 = full_run("routes", "④ 旧路线注入(兼容)", [PY, os.path.join(HERE, "apply_routes.py"), data, out_html])
-        steps.append(("路线注入", d4))
-        applied = "applied" in routes_info
-        base = os.path.join(HERE, "..", "assets", "路书_基准骨架.html")
-        _io2 = _j.load(open(data, encoding="utf-8")).get("image_options") or {}
-        _cargs = [PY, os.path.join(HERE, "consistency.py"), out_html, "--base", base]
-        if not _io2.get("photo", True):
-            _cargs.append("--photo-off")
-        _, d_consistency = full_run("consistency", "④ 版式闸 consistency", _cargs, delete_on_fail=out_html)
-        steps.append(("版式闸 consistency", d_consistency))
-        _, d_budget = full_run("budget", "⑤ 预算对账", [PY, os.path.join(HERE, "budget_integrity.py"),
-                                         budget_file, out_html, data], delete_on_fail=out_html)
-        steps.append(("预算对账", d_budget))
-        change_out, d_change = full_run("change", "⑤ 换点复核", [PY, os.path.join(HERE, "itinerary_change.py"),
-                                                   data, out_html] + revision_args, delete_on_fail=out_html)
-        steps.append(("换点复核（未声明换点）" if "[SKIP]" in change_out else "换点复核", d_change))
-        slow_out, d_slow = full_run("slow_walk", "⑤ 慢行核实", [PY, os.path.join(HERE, "slow_walk.py"),
-                                                 data, out_html] + slow_args, delete_on_fail=out_html)
-        steps.append(("慢行核实（未声明慢行）" if "[SKIP]" in slow_out else "慢行核实", d_slow))
-        vis = ["--visual"] if "--visual" in sys.argv else []
-        ck_out, d6 = full_run("checklist", "⑥ 成品闸", [PY, os.path.join(HERE, "checklist.py"), out_html] + vis)
-        steps.append(("成品闸", d6))
+        # 在成品同一磁盘隔离渲染。所有检查通过后才替换，失败时保留既有路书和摘要。
+        with tempfile.TemporaryDirectory(prefix=".roadbook-", dir=os.path.dirname(os.path.abspath(out_html))) as work:
+            staged = os.path.join(work, os.path.basename(out_html))
+            _, d3 = full_run("render", "③ 渲染 gen", [PY, os.path.join(HERE, "gen_roadbook.py"), data, staged])
+            steps.append(("渲染 gen", d3))
+            routes_info, d4 = full_run("routes", "④ 旧路线注入(兼容)", [PY, os.path.join(HERE, "apply_routes.py"), data, staged])
+            steps.append(("路线注入", d4))
+            applied = "applied" in routes_info
+            base = os.path.join(HERE, "..", "assets", "路书_基准骨架.html")
+            _io2 = _j.load(open(data, encoding="utf-8")).get("image_options") or {}
+            _cargs = [PY, os.path.join(HERE, "consistency.py"), staged, "--base", base]
+            if not _io2.get("photo", True):
+                _cargs.append("--photo-off")
+            _, d_consistency = full_run("consistency", "④ 版式闸 consistency", _cargs, delete_on_fail=staged)
+            steps.append(("版式闸 consistency", d_consistency))
+            _, d_budget = full_run("budget", "⑤ 预算对账", [PY, os.path.join(HERE, "budget_integrity.py"),
+                                             budget_file, staged, data], delete_on_fail=staged)
+            steps.append(("预算对账", d_budget))
+            change_out, d_change = full_run("change", "⑤ 换点复核", [PY, os.path.join(HERE, "itinerary_change.py"),
+                                                       data, staged] + revision_args, delete_on_fail=staged)
+            steps.append(("换点复核（未声明换点）" if "[SKIP]" in change_out else "换点复核", d_change))
+            slow_out, d_slow = full_run("slow_walk", "⑤ 慢行核实", [PY, os.path.join(HERE, "slow_walk.py"),
+                                                     data, staged] + slow_args, delete_on_fail=staged)
+            steps.append(("慢行核实（未声明慢行）" if "[SKIP]" in slow_out else "慢行核实", d_slow))
+            vis = ["--visual"] if "--visual" in sys.argv else []
+            ck_out, d6 = full_run("checklist", "⑥ 成品闸", [PY, os.path.join(HERE, "checklist.py"), staged] + vis)
+            steps.append(("成品闸", d6))
+            os.replace(staged, out_html)
     except (SystemExit, Exception, KeyboardInterrupt):
         outcome = "FAILED"
         raise
@@ -319,10 +337,20 @@ def cmd_outline(args):
     import json as _json
     data = _json.load(io.open(args.data, encoding="utf-8"))
     from pricing import format_budget_range
-    from validate_trip_data import V, budget_calc, check_budget_qty_semantics, check_connections
+    from validate_trip_data import V, budget_calc, check_budget_qty_semantics, check_connections, check_revision
     from fact import resolve_slot_t, fact_display
     v = V()
     check_connections(data, v)
+    check_revision(data, v, getattr(args, "flags", []), args.data)
+    if data.get("tickets") and (data.get("meta") or {}).get("date_window"):
+        from validate_trip_data import ticket_date_binding_check
+        ticket_date_binding_check(data, v)
+    if data.get("tickets") and "expenses" in data:
+        from validate_trip_data import biz_cost_check
+        biz_cost_check(data, v)
+        from budget_integrity import ticket_budget_issues
+        for where, issue in ticket_budget_issues(data):
+            v.fail("V28", where, issue)
     if v.fails:
         sys.exit(1)
     notices = v.warns
@@ -384,6 +412,6 @@ if __name__ == "__main__":
         a = p.parse_args(sys.argv[2:])
         cmd_new(a)
     elif len(sys.argv) >= 2 and sys.argv[1] == "outline":
-        cmd_outline(type("A", (), {"data": sys.argv[2]})())
+        cmd_outline(type("A", (), {"data": sys.argv[2], "flags": sys.argv[3:]})())
     else:
         main()

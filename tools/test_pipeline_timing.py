@@ -67,6 +67,21 @@ class TimingTest(unittest.TestCase):
             self.assertRegex(summary, r"\| 版式闸 consistency \| [0-9.]+s \|")
         self.assertIn("FAIL 0", summary)
 
+    def test_only_explicit_no_photo_is_exempt(self):
+        from unittest.mock import patch
+        import pipeline
+        for name, detail, missing in [
+            ("图渲染", "不适用（本册关闭照片且无照片残留）", 0),
+            ("图渲染", "未找到浏览器", 1),
+            ("视觉项", "未加 --visual", 1),
+        ]:
+            output = f"[SKIP] {name} | {detail}\r\n结果: 1 项 | FAIL 0 | WARN 0 | SKIP 1\n"
+            stub = subprocess.CompletedProcess([], 0, output.encode("utf-8"), b"")
+            items = []
+            with patch.object(pipeline.subprocess, "run", return_value=stub):
+                pipeline.run("checklist", [], timing=items, step_id="checklist")
+            self.assertEqual(items[0]["checklist"]["unverified_skip"], missing)
+
     def test_timing_json_and_failure(self):
         data = self.root / "trip.json"
         shutil.copy2(ROOT / "fixtures" / "demo" / "demo_full.json", data)

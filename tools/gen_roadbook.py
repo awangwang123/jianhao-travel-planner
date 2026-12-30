@@ -469,7 +469,7 @@ def r_overview(data):
     ])
 
 
-def r_cost(data):
+def r_cost(data, inline=None):
     """v0.4/M4 新册预算=程序按费用明细账细算（回填册走基线原版直渲，本函数不接）
     形态对齐家族基准（宏村/意册）：人话标题+口径 lead+三卡+明细表+尾注（含隐藏成本行）"""
     m = data["meta"]
@@ -577,6 +577,16 @@ def r_cost(data):
     optional_html = (word('<p><b>备选／可选费用</b>（原币单价，不计入主案）</p><ul>%s</ul>', '<p><b>Optional extras</b> (unit price in original currency, excluded from total)</p><ul>%s</ul>') % "".join(opt_lines)
                      if opt_lines else "")
     per_person = format_budget_range(total_lo / max(pax_all, 1), total_hi / max(pax_all, 1))
+    if inline is not None:
+        def prose(value):
+            if _LANG == "en":
+                return esc(target) + " " + "–".join(re.sub(r"(?<=\d)(?=(?:\d{3})+(?:\.|$))", ",", n)
+                                                   for n in value.split("~"))
+            return value + " 元" if target == "CNY" else esc(target) + " " + value
+
+        inline["{budget_total}"] = prose(format_budget_range(total_lo, total_hi))
+        inline["{budget_per_person}"] = prose(per_person)
+        inline["{budget_people}"] = str(pax_all)
     per = word('（人均同额）', ' (solo)') if pax_all == 1 else word('（%d 人分摊）', ' (%d travellers)') % pax_all
     fx_note = "" if fx else word('；全程 CNY 按 1:1 计（无外币支出，fx 表省略）', ' (all prices in CNY)')
     # 仅在主案实际折算用了备用报价时署名。链接固定，不插入接口返回的 HTML。
@@ -796,7 +806,7 @@ def r_drive(data):
                     cell = ('<span class="time-pair"><span>%s</span><span>→%s</span></span>'
                             '<span class="time-duration"> (%s)</span>' % (esc(dep), esc(arr), unit))
                 row[2] = cell
-        tb["rows"] = rows
+        tb["rows"] = [row for row, _ in kept]
     return _r_head_table_tail(D)
 
 
@@ -1079,7 +1089,8 @@ def main():
         h = replace_section(h, "day%d" % i, day_html)
     # cost=基线原版直渲（回填册 作者拍板）；新册无 blocks=程序细算 r_cost（明细账→预算=schema 设计）
     # 英文模式始终从明细重建预算，避免沿用旧册的中文预算块。
-    cost_html = r_cost(data) if _LANG == "en" else (B.get("cost") or r_cost(data))
+    inline = {}
+    cost_html = r_cost(data, inline) if _LANG == "en" else (B.get("cost") or r_cost(data, inline))
     h = replace_section(h, "cost", cost_html)
     # 结构化 → blocks.get → 显式占位。eat 以前缺数据就留空注释；sos 等缺键会 KeyError。
     h = replace_section(h, "sos", take(r_sos(data), "sos", "应急"))
@@ -1090,6 +1101,12 @@ def main():
     h = replace_section(h, "ticket", take(r_ticket(data), "ticket", "门票"))
     h = replace_section(h, "tips", take(r_tips(data), "tips", "提示"))
     h = replace_section(h, "eat", take(r_eat(data), "eat", "美食"))
+    # 总览和提示从同一次主预算计算取值，禁止在多处各自手填合计。
+    if "{budget_" in h:
+        for key, value in inline.items():
+            h = h.replace(key, value)
+    if re.search(r"\{budget_[a-z_]+\}", h):
+        raise ValueError("预算引用无法解析，请核对主预算和占位符")
     # 底部尾部 + 附加样式（背景色等 build 阶段覆盖）
     if B.get("page_tail"):
         tail_pat = re.compile(r'</section>\s*(<footer.*?</body>)', re.S)

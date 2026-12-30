@@ -103,7 +103,26 @@
 | transports | `mode`（`高铁`/`机场快线`/`地铁`/`巴士`/`渡轮`…）、`from`/`to`、`dep_time`/`arr_time`（**班次时刻正本**；字符串或 fact 结构——R6）、`dep_window`（发车时段）、`duration_note` |
 | misc | `category`（`签证`/`保险`/`装备`…）、`note` |
 
-### 换景点复核（可选顶层 `itinerary_changes` / V32）
+### 改稿时的行程联动检查（V33、V34）
+
+先留一份未改的数据 `previous.json`，将改稿另存为 `trip_data.json`，保留相同活动的编号。地图生成会更新工作副本。首次制作没有原稿就不传 `--previous`。
+
+```text
+python tools/pipeline.py outline trip_data.json --previous previous.json
+python tools/pipeline.py full trip_data.json 新稿.html --previous previous.json --visual
+```
+
+- 只验数据也可用 `pipeline.py validate` 或 `validate_trip_data.py` 加同一参数。前后对照要求两份文件可读且有共同的时段编号。原有接驳、住宿节点、表格关联或已声明入场窗口消失时，需要核对原安排。整条路线重排、编号无法对应时，按新行程复核，说明未做前后对照。
+- 首次制作也检查同一时区当天已知的时刻先后、餐表与餐段、机位及地图点所属日期。多时区不直接比较当地钟点。可选的 `tickets[].applicability.entry_window` 例如 `["13:00","13:30"]`，只在有依据且对应游览时段表示入场时填写。同日区间含两端，不用开馆时间冒充预约。
+- 寄存、取回、出发可在同一条 `connections` 依次写 `drop_slot`、`ready_slot`、`depart_slot`。取回到出发的最低余量用 `min_ready_minutes`（非负整数分钟）。未填时报告间隔供人核对，不推断是否够用。检票仍以对应车站和订单为准。
+- 地图图例 `list[].point_key` 对应 `points[].key`，有直接取时的 `ev[].t` 时应取该点 `slot_refs` 列出的时段。旧图例可按唯一的同号前缀关联，例如“3 湖畔”。无法辨认关联的图例、底图像素及照片主体仍须目视复核。
+- 总览 `overview_structured.leads` 与提示 `tips_structured.tips` 中可写 `{budget_total}`、`{budget_per_person}`、`{budget_people}`，依次生成主案总额、人均（均含币种）与总人数。不要重复写币种。改价对照会查上述两处带币种的旧合计和未改的票务扣款提醒。其他手写换算、条件折扣与另付项目仍需人工核对。
+- 完整流程只在所有成品检查通过后替换目标网页。失败时保留旧网页和旧摘要，核对运行结果后再交付。
+
+### 换点或取消景点（可选顶层 `itinerary_changes` / V32）
+
+只取消、不换新地点时，删除对应时段，填 `{"removed_slot":"d1s3","removed_aliases":["旧景点全名","Old Park"]}`。不要同时填替代字段。对照时至少一个别名须见于原时段正文。纯改时间保留原编号，不登记取消。取消或换点时，在上述两条命令末尾加 `--require-change`。
+
 
 首次生成不用此字段。把旧景点从全册主线移除、在同一时段换新景点时，每个时段一条（从确认的旧版本取真实名称与别名）：
 
@@ -123,6 +142,7 @@
 ```
 
 - `replacement_slot` 是已存在且唯一的 `spot` 时段；同一时段只登记一次。名称用能区分景点的全称和实际别名，不填“涩谷”之类行政区、车站等泛称。不同批次不要保留已失效的中间换点记录；更新为最终版仍需防残留的旧名。
+- 英文备选及取消说明的开头依次用 `Alternative: ` 和 `Cancelled: `，当日备选登记完整的 `🛟Plan B for today: Alternative: …`。
 - `allowed_notes` 可省略。例外必须是确实保留的整条可见文案：`boost` 以“备选：”开头，`tips` 以“取消说明：”开头，或 `dayN` 的当日 Plan B。最后一种在 `days[].planb` 写“备选：…”；登记的成品文本写“🛟当日 Plan B：备选：…”。段落在主时间轴、门票、交通、预算中出现，或未登记/重复，都不放行。允许的内容不能把已删景点重新当作必去或计入主预算。
 - 用 `tools/pipeline.py full trip_data.json 新稿.html --require-change --visual`。有换点记录时即使未传此开关也会检查；开关的作用是让声明了“换点重制”的任务缺记录时失败。首次无记录的旧输入仍能生成，但不算做过换点复核。
 - 成品检查覆盖章节内文本、SVG 文本标签和图片 alt、标题等属性；不会从像素或 URL 猜测景点，不推断没有登记的别名，也不判断同一景点换时段或旧名称用于上下文的语义。仍应人工看图、核链接、核时刻和实际路线。

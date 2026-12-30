@@ -68,6 +68,7 @@ FIX_HINTS = {
     "V28": "先核对主选门票与实际时段绑定；已移除或未选的票不要计入主预算；预算正文使用唯一明细账生成",
     "V27": "图像选项：image_options={map:bool, photo:bool}（§5d，缺省=双开）；map:false 时删 map_spec.maps、photo:false 时清 assets——声明与数据必须一致，矛盾即拦",
     "V29": "预算数量口径：unit=每人 的费用小计=单价×qty×人数（人数自动乘），qty 只能填每人的次数（车票/门票通常 1）——把误填进 qty 的人数删掉；确属每人重复多次，label 注明「每人×次数」",
+    "V34": "对照日程与表格，检查同日时序、预约、机位和地图引用。修改原行程时传入 --previous 对照旧数据。",
     "V33": "核对 connections 的出发、途中、到达、检票及下一班时段。余量按实际需求和订单填写；不要猜车站统一截止时间。",
     "V32": "换景点复核：请核对 itinerary_changes 中的旧景点别名、新景点名称及目标时段 replacement_slot。",
 }
@@ -990,6 +991,15 @@ def check_connections(data, v):
                 raise ValueError("via_slots 须为时段编号数组")
             dep, arr = leg.get("depart_slot"), leg.get("arrive_slot")
             ids = ([leg["ready_slot"]] if "ready_slot" in leg else []) + [dep] + via + [arr]
+            if "min_ready_minutes" in leg or "drop_slot" in leg:
+                if "ready_slot" not in leg:
+                    raise ValueError("寄存或准备余量须绑定 ready_slot")
+                if "drop_slot" in leg:
+                    ids.insert(0, leg["drop_slot"])
+                gap = point(dep)[1] - point(leg["ready_slot"])[1]
+                limit = duration(leg, "min_ready_minutes", 0)
+                if gap < limit:
+                    raise ValueError("准备至出发只有 %d 分钟，少于已填的 %d 分钟" % (gap, limit))
             if "onward_slot" in leg:
                 ids += ([leg["gate_slot"]] if "gate_slot" in leg else []) + [leg["onward_slot"]]
             elif any(k in leg for k in ("gate_slot", "min_buffer_minutes")):
@@ -998,6 +1008,10 @@ def check_connections(data, v):
             for n, ((a, ta), (b, tb)) in enumerate(zip(points, points[1:])):
                 if b <= a or tb <= ta:
                     raise ValueError("%s → %s 顺序或时间倒置、重复" % (ids[n], ids[n+1]))
+            if "ready_slot" in leg and "min_ready_minutes" not in leg:
+                gap = point(dep)[1] - point(leg["ready_slot"])[1]
+                v.warn("V33", "%s 从 %s 到 %s 有 %d 分钟，未填写最低准备时间，请核对" %
+                       (where, leg["ready_slot"], dep, gap))
             ref = leg.get("tr_ref")
             if "tr_ref" in leg:
                 if not isinstance(ref, str) or ref not in records:
@@ -1542,6 +1556,24 @@ def print_budget(s):
         print("备选/可选不计入: " + "、".join(s["excluded_by_tier"]))
 
 
+
+def check_revision(data, v, args, source, *outputs):
+    from itinerary_change import compile_records, previous_path, check_linkage
+    try:
+        changes = compile_records(data, required="--require-change" in args)
+        if changes:
+            v.ok("V32", "换点记录与目标时段合法（成品另查正文）")
+    except ValueError as exc:
+        v.fail("V32", "itinerary_changes", str(exc))
+        return
+    try:
+        previous = previous_path(args, source, *outputs)
+    except (ValueError, OSError) as exc:
+        v.fail("V34", "--previous", str(exc))
+        return
+    check_linkage(data, v, previous, budget_calc)
+
+
 def main():
     args = sys.argv[1:]
     if not args:
@@ -1595,13 +1627,7 @@ def main():
     check_map_spec(data, v)
     check_image_options(data, v)
     check_structured_fields(data, v)
-    from itinerary_change import compile_records
-    try:
-        changes = compile_records(data, required="--require-change" in args)
-        if changes:
-            v.ok("V32", "换点记录与目标时段合法（成品另查正文）")
-    except ValueError as exc:
-        v.fail("V32", "itinerary_changes", str(exc))
+    check_revision(data, v, args[1:], path, budget_out)
     from slow_walk import compile_walk
     try:
         walk = compile_walk(data, required="--require-slow-walk" in args)
@@ -1631,7 +1657,7 @@ def main():
         sys.exit(1)
     summary = budget_calc(data, v)
 
-    if summary and not [f for f in v.fails if f == "V10"]:
+    if summary and not v.fails:
         print_budget(summary)
         if budget_out:
             with open(budget_out, "w", encoding="utf-8") as fh:
