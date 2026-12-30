@@ -71,7 +71,7 @@ def run(step, cmd, must_fail_keywords=(), delete_on_fail=None, timing=None, step
     earlier = lines[:-12]
     diagnostics = []
     for i, line in enumerate(earlier):
-        if (r.returncode and "[FAIL]" in line) or "[WARN] V29 " in line:
+        if (r.returncode and "[FAIL]" in line) or re.search(r"\[WARN\] V(?:29|33|34) ", line):
             block = line
             if i + 1 < len(earlier) and "修哪:" in earlier[i + 1]:
                 block += "\n" + earlier[i + 1]
@@ -256,6 +256,8 @@ def main():
                                                      data, staged] + slow_args, delete_on_fail=staged)
             steps.append(("慢行核实（未声明慢行）" if "[SKIP]" in slow_out else "慢行核实", d_slow))
             vis = ["--visual"] if "--visual" in sys.argv else []
+            if vis and "--review" in sys.argv[4:]:
+                vis.append("--review")
             ck_out, d6 = full_run("checklist", "⑥ 成品闸", [PY, os.path.join(HERE, "checklist.py"), staged] + vis)
             steps.append(("成品闸", d6))
             os.replace(staged, out_html)

@@ -112,3 +112,33 @@ py tools/map_preflight.py pkg_work/trip_data.json --cache path/to/verified-cache
 旧的 start、end、stage、list、report 仍可用。最后一次阶段切换用 timer.py finish 结束，下一册重新开始。在技能根目录或 tools 目录运行时继续使用 tools 下的记录，其他工作目录使用当地 .roadbook-timer。list 和 report 查看所在目录历史。续写时会保留历史内容。末条记录缺换行时，工具先补一个换行，再追加新记录。读到残缺行会提示并跳过该行，其余记录仍可查看。
 
 交付摘要只列本次生成及已关联该源文件和成品路径的当前阶段。旧 stage 入口只适合单册串行。多册同时制作请使用独立目录和 workflow_perf.py。每次调用的输出文件应不同，避免成品互相覆盖。交付摘要的实际经过包括子进程间隙，各环节之和用于对比，两者不能重复相加。
+
+## 8. 一批资料如何分工，改稿后先看哪里
+
+实查阶段已有部分行程数据时，按业务编号列出每一笔会影响的每日卡、门票表、交通表和预算。可以只做索引，也可以同时传入本批待查问题。
+
+```text
+py tools/workflow_perf.py research-plan perf-runs/R001 pkg_work/trip_data.json
+py tools/workflow_perf.py research-plan perf-runs/R001 pkg_work/trip_data.json --requests pkg_work/requests.json
+```
+
+`requests.json` 示例（仅演示字段，日期与内容须按实际行程填写）。
+
+```json
+[
+  {"query":"游客中心地址","source":"景区官网","visit_date":"2031-06-02","travellers":"两名成人","product":"常规门票","kind":"address","stable":true}
+]
+```
+
+- 读取本次目录里的 `research-plan.md` 分工，原始请求序号和输入校验值保存在 `research-plan.json`。同店不同餐分别保留。正文里没有编号的内容还须人工查找。重跑会更新该目录的清单。
+- 只对**同批次、全部字段相同**的稳定地址、票种规则或设施请求（`address`、`ticket_terms`、`facility`）合并分工。须明确填写 `stable: true` 和上例各字段。出发日不明、出发前七天内、来源冲突（填 `conflict: true`）、实时余票、实际营业状态、天气和价格都单独查。不同来源应各留一条。
+- 清单不会访问网页或沿用历史答案。复用事实须在同一会话、同日期、同票种、同人群下有当次已核验的来源和时戳，跨会话、超过 24 小时或条件变化须重查。分组数不得填入实际查询计数。
+- 改动行程先保留上一份确认数据，在 `mechanical` 阶段运行下例。`--previous` 用于对照改稿前数据，仍按实际需求另加 `--require-change` 等原有检查参数。
+
+```text
+py tools/workflow_perf.py pipeline perf-runs/R001 pkg_work/revised.json --previous pkg_work/trip_data.json
+```
+
+每轮有独立目录 `attempts/序号/`。打开合格稿的 `review.md`，从变化的章节和时段、金额起查，再核实相关事实、导览图、每张照片、预算和交付证据。对照基准是同册最近一次通过机械检查且文件校验值仍一致的网页。基准无效时逐章复核。人工指定的改前数据和上述网页可能来自不同轮次，分别核对两者。网页对比只提示阅读顺序，不能替代数据联动检查或终审。
+
+计时模式会对已有明确错误的草稿提前报错，修正后重跑。合格稿仍检查四种屏宽并滚动到底验图，`review/390.png` 和 `review/1280.png` 仅为首页截图。计时目录含输入副本和检查记录，只在制作端保留。

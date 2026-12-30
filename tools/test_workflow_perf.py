@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -127,6 +128,104 @@ class WorkflowTest(unittest.TestCase):
             self.assertEqual(r["missing_required"],[])
             self.assertEqual(r["stages"]["map_prepare"]["status"],"not_applicable")
             invoke("stage","rework",expected=(2,))
+
+
+class WorkReviewTest(unittest.TestCase):
+    def test_batch_exact_only_and_near_departure(self):
+        from datetime import date
+        from workflow_perf import group_queries
+        rec = dict(query="售票处地址", source="场馆官网", product="成人票", travellers="成人",
+                   visit_date="2031-06-02", kind="address", stable=True)
+        def groups(entries, day=24, departure="2031-06-01"):
+            return group_queries(entries, departure, date(2031, 5, day))
+        self.assertEqual(groups([rec, dict(reversed(list(rec.items())))]), [[1, 2]])
+        for change in (dict(visit_date="2031-06-03"), dict(product="联票"), dict(travellers="老人"),
+                       dict(source="票务官网"), dict(query="东门"), dict(language="en")):
+            self.assertEqual(groups([rec, dict(rec, **change), rec]), [[1, 3], [2]])
+        for change in (dict(visit_date="2031-05-31"), dict(visit_date="无效"), dict(conflict=True),
+                       dict(source=" "), dict(stable=False), dict(stable=1), dict(kind="weather"),
+                       dict(kind="stock"), dict(kind="opening_status"), dict(kind="price")):
+            self.assertEqual(groups([dict(rec, **change)] * 2), [[1], [2]])
+        for k in ("product", "travellers", "source", "visit_date", "kind", "stable"):
+            self.assertEqual(groups([{a: v for a, v in rec.items() if a != k}] * 2), [[1], [2]])
+        self.assertEqual(groups([rec, rec], 25), [[1], [2]])
+        self.assertEqual(groups([rec, rec], departure=None), [[1], [2]])
+        with self.assertRaises(ValueError):
+            groups([{}])
+
+    def test_business_refs_do_not_merge_names(self):
+        from workflow_perf import task_rows
+        data = dict(meals=[dict(id="m001", name="同店"), dict(id="m002", name="同店")],
+                    days=[dict(day=1, slots=[dict(id="d1s1", ref="m001")],
+                               meals={"早餐": "m001", "午餐": "m002"})],
+                    expenses=[dict(id="e001", ref="m001")])
+        a, b = task_rows(data)
+        self.assertEqual(a["uses"], ["d1s1", "第1天早餐", "预算 e001"])
+        self.assertEqual(b["uses"], ["第1天午餐"])
+        with self.assertRaises(ValueError):
+            task_rows(dict(data, expenses=[dict(ref="m999")]))
+        with self.assertRaises(ValueError):
+            task_rows(dict(data, tickets=[dict(id="m001")]))
+
+    def test_protect_plan_inputs(self):
+        from workflow_perf import research_plan
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = Path(tmp)
+            src = dst / "research-plan.json"
+            src.write_bytes(b"{}")
+            with self.assertRaises(ValueError):
+                research_plan(dst, src)
+            self.assertEqual(src.read_bytes(), b"{}")
+
+    def test_page_delta_includes_figures_and_order(self):
+        from workflow_perf import review_delta
+        first = '<section id="day1"><img src="a"></section>'
+        second = '<section id="day2">b</section>'
+        page = first + second
+        self.assertEqual(review_delta(page, page), [])
+        self.assertEqual(review_delta(page, page.replace('src="a"', 'src="c"')), ["day1"])
+        self.assertEqual(review_delta(page, second + first), ["_frame"])
+        self.assertEqual(review_delta(page, first), ["day2", "_frame"])
+        with self.assertRaises(ValueError):
+            review_delta(page, first * 2)
+
+    def test_review_uses_verified_last_good_only(self):
+        from workflow_perf import review_page
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp).resolve()
+            page = ('<section id="day1"><div data-slot-id="d1s1"><div class="slot-time">10:00</div>'
+                    '<div class="slot-body">Visit</div></div></section>')
+            def create(n, text):
+                path = folder / "attempts" / ("%03d" % n)
+                path.mkdir(parents=True)
+                (path / "book.html").write_text(text, encoding="utf-8")
+                return path
+            old, new = create(1, page), create(3, page.replace("10:00", "10:20"))
+            a = dict(number=1, status="mechanical_ok")
+            b = dict(number=3, status="mechanical_ok")
+            review_page(folder, {"attempts": [a]}, old, a)
+            self.assertIsNone(a["review_from"])
+            state = {"attempts": [a, {"number": 2, "status": "failed"}, b]}
+            review_page(folder, state, new, b)
+            self.assertEqual((b["review_from"], b["changed_sections"]), (1, ["day1"]))
+            self.assertIn("10:00 → 10:20", (new / "review.md").read_text(encoding="utf-8"))
+            (old / "book.html").write_bytes(b"changed")
+            review_page(folder, state, new, b)
+            self.assertIsNone(b["review_from"])
+            self.assertIsNone(b["changed_sections"])
+            self.assertIn("逐章复核", (new / "review.md").read_text(encoding="utf-8"))
+
+    def test_bad_draft_fails_before_browser(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "bad.html"
+            out.write_text("<html><body>incomplete</body></html>", encoding="utf-8")
+            proc = subprocess.run([sys.executable, str(ROOT / "tools" / "checklist.py"), str(out),
+                                   "--visual", "--review"], cwd=tmp, capture_output=True,
+                                  env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("前置成品检查失败", proc.stdout.decode("utf-8"))
+            self.assertFalse((Path(tmp) / "review").exists())
+
 
 if __name__=="__main__":
     unittest.main(verbosity=2)

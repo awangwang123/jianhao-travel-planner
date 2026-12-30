@@ -2,7 +2,8 @@
 """Record one real roadbook workflow. Measurement only, never a quality gate override."""
 import argparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+import re
 import hashlib
 import json
 import os
@@ -330,6 +331,11 @@ def generate_reports(folder, state):
     for a in r["attempts"]:
         table.append("| %d | %s | %s | %s |" % (a["number"], "%.3f" % a["seconds"] if a["seconds"] is not None else "—",
                      a["status"], a["directory"]))
+        review = folder / a["directory"] / "review.md"
+        if a.get("review_error"):
+            table.append("| | | | 未生成清单，请逐章复核 |")
+        elif a["status"] == "mechanical_ok" and review.is_file():
+            table.append("| | | | [复核清单](%s/review.md) |" % a["directory"])
     table += ["", "未测指标在 JSON 中为 null。只统计至最近闭合的主阶段边界，并行任务按该边界截取。",
               "原模型/人工核验及所有质量门闸照常；本报告不替代成品闸、视觉检查或证据卡。"]
     (folder / "workflow-report.md").write_text("\n".join(table) + "\n", encoding="utf-8")
@@ -340,10 +346,234 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def pipeline_attempt(folder, state, data, revision, slow):
+
+def task_rows(trip):
+    """以业务编号串起各处引用。只生成分工清单，不推断两条记录描述同一地点。"""
+    items = {}
+    for table in ("tickets", "stays", "meals", "flights", "transports", "misc"):
+        for item in trip.get(table) or []:
+            key = item.get("id")
+            if not isinstance(key, str) or not key.strip() or key in items:
+                raise ValueError("先补齐或去重业务编号：" + str(key))
+            items[key] = {"id": key, "table": table, "name": item.get("name", ""),
+                          "uses": [], "days": []}
+
+    def include(ref, place, day=None):
+        if isinstance(ref, dict):
+            ref = ref.get("ref")
+        if not ref:
+            return
+        if not isinstance(ref, str) or ref not in items:
+            raise ValueError("清单中找不到业务编号：" + str(ref))
+        row = items[ref]
+        if place not in row["uses"]:
+            row["uses"].append(place)
+        if day and day not in row["days"]:
+            row["days"].append(day)
+
+    for d in trip.get("days") or []:
+        label = "第%s天" % d.get("day", "?")
+        for slot in d.get("slots") or []:
+            place = slot.get("id") or label
+            include(slot.get("ref"), place, label)
+            if isinstance(slot.get("t"), dict):
+                include(slot["t"].get("tr_ref"), place, label)
+        if isinstance(d.get("meals"), dict):
+            for meal, ref in d["meals"].items():
+                include(ref, label + meal, label)
+        include(d.get("stay"), label + "住宿", label)
+    for section, label in (("ticket_structured", "门票表"), ("drive_structured", "交通表")):
+        table = (trip.get(section) or {}).get("table") or {}
+        for i, ref in enumerate(table.get("_row_refs") or [], 1):
+            include(ref, "%s第%d行" % (label, i))
+    for i, expense in enumerate(trip.get("expenses") or [], 1):
+        include(expense.get("ref"), "预算 " + str(expense.get("id") or i))
+    return list(items.values())
+
+
+def group_queries(requests, departure, today):
+    """合并同一批中完全相同的待查任务，不读旧答案。缺字段和动态信息一律单列。"""
+    if not isinstance(requests, list):
+        raise ValueError("查询清单须为数组")
+    try:
+        distant = (date.fromisoformat(departure) - today).days > 7
+    except (ValueError, TypeError):
+        distant = False
+    groups = {}
+    for i, row in enumerate(requests, 1):
+        if not isinstance(row, dict) or not isinstance(row.get("query"), str) or not row["query"].strip():
+            raise ValueError("第 %d 条须有查询内容 query" % i)
+        key = ("separate", i)
+        fields = ("query", "source", "visit_date", "travellers", "product", "kind")
+        try:
+            visit = date.fromisoformat(row.get("visit_date", ""))
+            date_ok = distant and visit >= date.fromisoformat(departure)
+        except (ValueError, TypeError):
+            date_ok = False
+        # 新增的限制字段也参与比较，避免误合套餐、渠道、语言或出发时段。
+        if (date_ok and row.get("kind") in ("address", "ticket_terms", "facility")
+                and row.get("stable") is True and not row.get("conflict")
+                and all(isinstance(row.get(k), str) and row[k].strip() for k in fields)):
+            key = ("same", json.dumps(row, sort_keys=True))
+        groups.setdefault(key, []).append(i)
+    return list(groups.values())
+
+
+def md_text(value):
+    return re.sub(r"[\[\]<>|*^\x60\\]", " ", " ".join(str(value).split()))[:150]
+
+
+def research_plan(folder, data, requests=None):
+    # 防止把当前输入或查询清单用生成结果覆盖。
+    for path in (folder / "research-plan.json", folder / "research-plan.md"):
+        if path.is_symlink() or (path.exists() and any(p and path.samefile(p) for p in (data, requests))):
+            raise ValueError("核查清单须与原始输入分开存放")
+    payload = data.read_bytes()
+    trip = json.loads(payload)
+    rows = task_rows(trip)
+    raw = requests.read_bytes() if requests else None
+    work = json.loads(raw) if requests else []
+    departure = ((trip.get("meta") or {}).get("date_window") or {}).get("start")
+    groups = group_queries(work, departure, date.today())
+    plan = {"records": rows, "requests": len(work), "groups": groups, "input_sha256": hashlib.sha256(payload).hexdigest(),
+            "requests_sha256": hashlib.sha256(raw).hexdigest() if requests else None}
+    text = ["# 本批核查分工", "", "这里只列待查任务。每个编号指定一名核验者，各使用处共用查证记录。"
+            "同一地点的不同日期、时段、人群、票种和渠道分别核实。交叉验证、实时核查及逐张验图照常。",
+            "", "| 编号 | 对象 | 使用位置 |", "|---|---|---|"]
+    for row in rows:
+        text.append("| %s | %s | %s |" % (md_text(row["id"]), md_text(row["name"]),
+                    "、".join(map(md_text, row["uses"])) or "未找到结构化引用，人工核对"))
+    if work:
+        text.extend(["", "## 查询顺序", "", "本批 %d 条待查请求，分为 %d 组。按原清单序号执行，不计为已发出的查询。" %
+                     (len(work), len(groups))])
+        for group in groups:
+            first = work[group[0] - 1]
+            text.append("- 第 %s 条　%s　%s" % ("、".join(map(str, group)), md_text(first["query"]),
+                                              md_text(first.get("source", ""))))
+    atomic_json(folder / "research-plan.json", plan)
+    (folder / "research-plan.md").write_text("\n".join(text) + "\n", encoding="utf-8")
+    print("核查对象", len(rows), "查询请求", len(work), "本批分组", len(groups))
+
+
+def sections(html):
+    """按本引擎的顶层 section 比对原文，图片、图注和 SVG 同时参与。"""
+    markers = list(re.finditer(r'<section id="([a-z0-9]+)"', html))
+    if not markers or len(set(m[1] for m in markers)) != len(markers):
+        raise ValueError("章节缺失或不唯一，须整页核对")
+    bounds = [m.start() for m in markers] + [html.rfind("</section>") + len("</section>")]
+    if bounds[-1] <= markers[-1].start():
+        raise ValueError("末章不完整")
+    out = {m[1]: html[bounds[i]:bounds[i+1]] for i, m in enumerate(markers)}
+    out["_frame"] = (html[:bounds[0]], html[bounds[-1]:], list(out))
+    return out
+
+
+def review_delta(old, new):
+    left, right = sections(old), sections(new)
+    return [k for k in dict.fromkeys([*left, *right]) if left.get(k) != right.get(k)]
+
+
+def page_changes(before, after):
+    """从最终网页提取具体时间和金额。整章比较独立执行，细目不能代替全章复核。"""
+    from html import unescape
+    from budget_integrity import BudgetTotals
+
+    def slots(html):
+        pattern = (r'data-slot-id="(d\d+s\d+)"[^>]*>\s*<div class="slot-time">([^<]*)</div>'
+                   r'\s*<div class="slot-body">')
+        found = {}
+        for m in re.finditer(pattern, html):
+            snippet = html[m.end():m.end()+250]
+            snippet = md_text(unescape(re.sub(r"<[^>]*>", " ", snippet)))
+            snippet = re.split(r"(?<=[。！？])|(?<=\.)\s", snippet, 1)[0]
+            if len(snippet) > 60:
+                snippet = (snippet[:60].rsplit(" ", 1)[0] or snippet[:60]) + "…"
+            found[m[1]] = (md_text(unescape(m[2])), snippet)
+        return found
+
+    left, right = slots(before), slots(after)
+    details = []
+    for sid in dict.fromkeys([*left, *right]):
+        a, b = left.get(sid), right.get(sid)
+        if not a or not b or a[0] != b[0]:
+            details.append("%s　%s → %s　%s" % (sid, a[0] if a else "新增", b[0] if b else "已移除",
+                                                   (b or a)[1]))
+    def budget(html):
+        parser = BudgetTotals()
+        parser.feed(html)
+        parser.close()
+        return [" ".join(card) for card in parser.cards[:2]]
+    for label, old, new in zip(("合计", "人均"), budget(before), budget(after)):
+        if old != new:
+            details.append("%s　%s → %s" % (label, md_text(old), md_text(new)))
+    return ["- " + item for item in details]
+
+
+def review_page(folder, state, attempt, row):
+    """与同册最近一次通过的实际网页对照。缺失或被改写的基线不得用于缩小复核范围。"""
+    html = attempt / "book.html"
+    row["html_sha256"] = sha(html)
+    last = next((x for x in reversed(state["attempts"][:-1]) if x["status"] == "mechanical_ok"), None)
+    labels = {"overview": "总览", "drive": "交通", "ticket": "门票", "cost": "预算",
+              "stay": "住宿", "tips": "提示", "boost": "备选", "eat": "美食", "gift": "特产",
+              "sos": "应急", "_frame": "页面结构、导航或页脚"}
+    current = html.read_text(encoding="utf-8")
+    previous = None
+    if last and last.get("html_sha256"):
+        candidate = folder / "attempts" / ("%03d" % last["number"]) / "book.html"
+        if candidate.is_file() and not candidate.is_symlink() and candidate.resolve().is_relative_to(folder):
+            raw = candidate.read_bytes()
+            if hashlib.sha256(raw).hexdigest() == last["html_sha256"]:
+                previous = raw.decode("utf-8").replace("\r\n", "\n")
+    delta = review_delta(previous, current) if previous is not None else list(sections(current))
+    row["review_from"] = last["number"] if previous is not None else None
+    row["changed_sections"] = delta if previous is not None else None
+
+    def name(k):
+        if re.fullmatch(r"day[0-9]+", k):
+            return "第 %s 天" % k[3:]
+        return labels.get(k, k)
+
+    def link(k):
+        return "[%s](book.html#%s)" % (name(k), k) if k != "_frame" else name(k)
+
+    live = sections(current)
+    text = ["# 本次改稿复核", "", "[打开整册](book.html) · [检查摘要](book.html.交付摘要.md)", ""]
+    if previous is None:
+        text.append("无可验证的上版网页，逐章复核。")
+    else:
+        text.append("与[第 %d 次合格网页](../%03d/book.html)按章节内容对比。" %
+                    (last["number"], last["number"]))
+    text += ["", "优先查看　" + (" · ".join(link(k) if k in live else name(k) + "（已删除）"
+                                     for k in delta) or "两次网页内容一致，无变化章节。")]
+    if previous is not None:
+        changes = page_changes(previous, current)
+        if changes:
+            text.extend(["", "### 时段和金额变化", "", *changes, ""])
+    if any(k.startswith("day") or k == "drive" for k in delta):
+        text.append("- 核对当天交通、用餐、机位、寄存取回、地图与乘车余量。")
+    if "cost" in delta or "ticket" in delta:
+        text.append("- 复算门票与人数，核对总览、提示、计入范围及换算。")
+    text.extend(["", "数据对照　" + ("已传入改稿前数据" if row.get("previous_sha256") else
+                                      "本次未传入原稿，网页比较不能替代数据联动检查。")])
+    for width, label in ((390, "手机"), (1280, "桌面")):
+        if (attempt / "review" / ("%d.png" % width)).is_file():
+            text.append("- [%s首页截图](review/%d.png)" % (label, width))
+    text += ["", "章节变化只用于排序，完整事实核验、交付证据和人工终审仍须执行。此页仅供制作方使用。"]
+    (attempt / "review.md").write_text("\n".join(text) + "\n", encoding="utf-8")
+
+
+def pipeline_attempt(folder, state, data, revision, slow, previous=None):
     if active(state)["stage"] != "mechanical":
         raise ValueError("switch to mechanical before launching pipeline")
     data = data.resolve()
+    old_raw = None
+    if previous is not None:
+        if data.samefile(previous):
+            raise ValueError("原稿与改稿必须为两份不同的文件")
+        old_raw = previous.read_bytes()
+        if not isinstance(json.loads(old_raw), dict):
+            raise ValueError("原稿应为 JSON 对象")
     raw = data.read_bytes()
     parsed = json.loads(raw)
     opts = parsed.get("image_options") or {}
@@ -370,7 +600,11 @@ def pipeline_attempt(folder, state, data, revision, slow):
     shutil.copytree(ROOT / "assets", engine / "assets", ignore=shutil.ignore_patterns("__pycache__"))
     html, timing, log = (attempt / n for n in ("book.html", "timings.json", "pipeline.log"))
     cmd = [sys.executable, str(engine / "tools" / "pipeline.py"), "full", str(inp),
-           str(html), "--visual", "--timings-json", str(timing)]
+           str(html), "--visual", "--review", "--timings-json", str(timing)]
+    if old_raw is not None:
+        old_input = inp_dir / "previous.json"
+        old_input.write_bytes(old_raw)
+        cmd.extend(["--previous", str(old_input)])
     if revision:
         cmd.append("--require-change")
     if slow:
@@ -383,6 +617,8 @@ def pipeline_attempt(folder, state, data, revision, slow):
            "start": start, "end": None, "seconds": None, "status": "running",
            "returncode": None, "checklist": None, "visual_requested": True,
            "require_change": revision, "require_slow_walk": slow}
+    if old_raw is not None:
+        row["previous_sha256"] = hashlib.sha256(old_raw).hexdigest()
     existing.append(row)
     atomic_json(folder / STATE, state)
     try:
@@ -399,6 +635,12 @@ def pipeline_attempt(folder, state, data, revision, slow):
                  and html.is_file() and Path(str(html) + ".交付摘要.md").is_file())
         row["status"] = ("failed" if not valid else "diagnostic_skip" if checks.get(
             "unverified_skip", checks.get("skip", 1)) else "mechanical_ok")
+        if row["status"] == "mechanical_ok":
+            try:
+                review_page(folder, state, attempt, row)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                row["review_error"] = str(exc)
+                print("改稿清单生成失败，须查看整册：", exc)
     except (Exception, KeyboardInterrupt):
         row["status"] = "interrupted"
         raise
@@ -445,7 +687,11 @@ def main(argv=None):
     x.add_argument("metric", choices=METRICS)
     x.add_argument("value", type=int)
     x.add_argument("--evidence", required=True, help="observed delta and trace reference; do not recount")
+    x = sub("research-plan")
+    x.add_argument("data", type=Path)
+    x.add_argument("--requests", type=Path)
     x = sub("pipeline")
+    x.add_argument("--previous", type=Path, action="append")
     x.add_argument("data", type=Path)
     x.add_argument("--require-change", action="store_true")
     x.add_argument("--require-slow-walk", action="store_true")
@@ -484,14 +730,21 @@ def main(argv=None):
             elif a.cmd == "finish":
                 finish(state, a.outcome, stamp(), a.note)
             elif a.cmd == "pipeline":
-                return pipeline_attempt(folder, state, a.data, a.require_change, a.require_slow_walk)
+                if a.previous and len(a.previous) > 1:
+                    raise ValueError("只允许一份 --previous 原稿")
+                return pipeline_attempt(folder, state, a.data, a.require_change, a.require_slow_walk,
+                                        a.previous[0] if a.previous else None)
+            elif a.cmd == "research-plan":
+                active(state)
+                research_plan(folder, a.data, a.requests)
+                return 0
             if a.cmd != "report":
                 atomic_json(folder / STATE, state)
             result = generate_reports(folder, state)
             print("measurement:", result["status"], "active:", result["active_stage"],
                   "report:", folder / "workflow-report.json")
             return 0
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         print("PERF ERROR:", exc, file=sys.stderr)
         return 2
 

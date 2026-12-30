@@ -573,7 +573,12 @@ else:
     addf("nav 分组", f"nav-label 仅 {n_labels} 个——基准骨架=两组隔断（行程组：总览/路程/每日/备选；备忘组 chips：门票/提示/住宿/预算/应急/美食/特产），单列长导航=执行偏差")
 
 # ---------- 8. 视觉项（可选） ----------
-if VISUAL:
+REVIEW = "--review" in sys.argv
+if VISUAL and REVIEW and any(result[0] == "FAIL" for result in results):
+    # 计时流程中确定退回的草稿无需启动浏览器；修正后仍须全项复验。
+    results.append(("SKIP", "视觉项", "前置成品检查失败，修正后重跑"))
+    print("⏭ [SKIP] 视觉项 | 前置成品检查失败，修正后重跑")
+elif VISUAL:
     try:
         from playwright.sync_api import sync_playwright
         from pathlib import Path
@@ -633,6 +638,11 @@ if VISUAL:
   return [...new Set(issues)].slice(0,6);
 }
 """
+            # 仅计时流程在全新尝试目录留样，复用本次视口。生成失败不得冒充视觉验收。
+            review = None
+            if REVIEW:
+                review = Path.cwd() / "review"
+                review.mkdir(exist_ok=False)
             for pg, tag, errs in views:
                 ov = pg.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
                 problems = pg.evaluate(inspect_layout)
@@ -640,10 +650,14 @@ if VISUAL:
                     addf(f"{tag}视口", f"JS错{len(errs)} 溢出{ov}px " + "，".join(problems))
                 else:
                     addp(f"{tag}视口", "0 错 0 溢出，表头、导览图文字、阅读工具检查通过")
-                pg.close()
-            # 图渲染（先滚动触发懒加载再查——不滚动=假 FAIL 教训 2026-10-07）
-            pg = browser.new_page(viewport={"width": 1280, "height": 900})
-            pg.goto(url, wait_until="domcontentloaded", timeout=30000)
+                if review and pg.viewport_size["width"] in (390, 1280):
+                    pg.screenshot(path=str(review / ("%s.png" % pg.viewport_size["width"])))
+                if pg != views[0][0]:
+                    pg.close()
+            # 桌面已加载并完成布局检查，继续滚到底验证每张图片，避免第二次打开同一网页。
+            pg, _, desktop_errors = views[0]
+            pg.bring_to_front()
+            seen_errors = len(desktop_errors)
             n_fig = pg.evaluate("() => document.querySelectorAll('figure img').length")
             def scroll_book(delay):
                 # 屏与屏之间留重叠，避免平滑滚动反复重启；到页底才算遍历完成。
@@ -654,7 +668,24 @@ if VISUAL:
                     if pg.evaluate("() => Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 5"):
                         return
                 raise RuntimeError("未滚到页底，无法确认长页图片")
-            scroll_book(70)
+            # 每屏仍有重叠。按浏览器绘制帧前进；慢页或后台节流时退回原有逐屏检查。
+            reached_end = pg.evaluate("""async () => {
+                const count = Math.max(80, Math.ceil(document.documentElement.scrollHeight / 800) + 8);
+                const tick = () => new Promise(resolve => {
+                    const timer = setTimeout(resolve, 100);
+                    requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
+                });
+                for (let i = 0; i < count; i++) {
+                    window.scrollBy({top: 800, behavior: 'instant'});
+                    await tick();
+                    await tick();
+                    if (Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight - 5)
+                        return true;
+                }
+                return false;
+            }""")
+            if not reached_end:
+                scroll_book(70)
             pg.wait_for_timeout(800)
             dead = pg.evaluate("""() => Array.from(document.querySelectorAll('figure img')).filter(
                 im => !(im.naturalWidth > 0 && im.getBoundingClientRect().width > 50)).length""")
@@ -677,6 +708,8 @@ if VISUAL:
                     addp("图渲染", f"{n_fig}/{n_fig} 张真渲染（首轮 {dead} 张为懒加载时序，二次确认放行）")
             else:
                 addp("图渲染", f"{n_fig}/{n_fig} 张真渲染")
+            if len(desktop_errors) > seen_errors:
+                addf("滚动脚本", "向下浏览时出现脚本错误，须修正后复验")
             pg.close()
             browser.close()
     except Exception as e:
